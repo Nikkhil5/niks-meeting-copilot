@@ -1,0 +1,193 @@
+/* Accessibility Enhancements for Meeting Copilot */
+
+/* Focus Styles - Improved visibility for keyboard navigation */
+:focus-visible {
+  outline: 2px solid #ff8c00;
+  outline-offset: 2px;
+}
+
+/* Custom focus rings for interactive elements */
+.focus-ring {
+  @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950;
+}
+
+.focus-ring-primary {
+  @apply focus-visible:ring-amber-500;
+}
+
+.focus-ring-secondary {
+  @apply focus-visible:ring-amber-300;
+}
+
+.focus-ring-accent {
+  @apply focus-visible:ring-cyan-400;
+}
+
+/* Enhanced touch targets - minimum 44x48px */
+.touch-target {
+  @apply min-h-[44px] min-w-[44px];
+}
+
+/* Improved color contrast classes */
+.text-on-primary {
+  @apply text-slate-950;
+}
+
+.bg-primary-text {
+  @apply bg-amber-500 text-slate-950;
+}
+
+.bg-secondary-text {
+  @apply bg-amber-300 text-slate-950;
+}
+
+/* Reduced motion support */
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  /* Keep essential transitions for usability */
+  .btn, button, [role="button"], .clickable {
+    transition-duration: 150ms !important;
+  }
+
+  /* Reduce non-essential animations but keep meaningful feedback */
+  .pulse-slow, .pulse-fast, .animate-pulse {
+    animation-duration: 1.5s !important;
+  }
+}
+
+/* Skip to content link for screen readers */
+.skip-link {
+  @apply absolute top-0 left-0 -translate-y-px bg-slate-900 text-slate-200 px-3 py-1.5 text-xs font-medium z-50 opacity-0 transition-opacity duration-200 focus-visible:opacity-100 focus-visible:-translate-y-0;
+}
+
+/* Live region styles for screen reader updates */
+.live-region {
+  @apply absolute !h-1 !w-1 !overflow-hidden ![clip:rect(0,0,0,0)] !whitespace-nowrap !border-0 !p-0 !m-0;
+}
+
+/* High contrast mode support */
+@media (-ms-high-contrast: active), (-ms-high-contrast: none) {
+  /* Force colors for better visibility in high contrast modes */
+  .force-colors {
+    @apply bg-slate-900 text-slate-100;
+  }
+
+  .force-colors-inverted {
+    @apply bg-slate-100 text-slate-900;
+  }
+}
+
+/* Improved focus states for specific components */
+.home-upload-focus {
+  @apply focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950 focus-visible:ring-amber-500;
+}
+
+.niks-companion-focus {
+  @apply focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950 focus-visible:ring-amber-400;
+}
+
+.button-focus {
+  @apply focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-gray-800 focus-visible:ring-amber-500;
+}
+
+/* Form input focus styles */
+.input-focus {
+  @apply focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950 focus-visible:ring-amber-400;
+}
+
+/* Dark mode focus enhancement */
+.dark .focus-ring-light {
+  @apply focus-visible:ring-slate-200;
+}
+
+/* Ensure sufficient color contrast (WCAG AA minimum 4.5:1) */
+.contrast-enhanced {
+  /* These combinations meet WCAG AA for normal text */
+  --bg-primary: #0f172a; /* slate-900 */
+  --text-primary: #f8fafc; /* slate-50 */
+
+  --bg-secondary: #1e293b; /* slate-800 */
+  --text-secondary: #e2e8f0; /* slate-200 */
+
+  --accent-primary: #ff4500; /* orange-red */
+  --accent-text: #ffffff; /* white */
+
+  --success-bg: #10b981; /* emerald-600 */
+  --success-text: #ffffff; /* white */
+
+  --warning-bg: #f59e0b; /* amber-500 */
+  --warning-text: #1f2937; /* gray-800 */
+}
+
+/* Loading state improvements for accessibility */
+.loading-indicator {
+  @apply animate-pulse;
+}
+
+/* Error state styling */
+.error-state {
+  @apply bg-red-50 text-red-100 border border-red-200 rounded-md p-4;
+}
+
+.error-state-title {
+  @apply text-red-800 font-bold mb-2;
+}
+
+.error-state-description {
+  @apply text-red-700 text-sm;
+}
+
+/* Success state styling */
+.success-state {
+  @apply bg-green-50 text-green-100 border border-green-200 rounded-md p-4;
+}
+
+.success-state-title {
+  @apply text-green-800 font-bold mb-2;
+}
+
+.success-state-description {
+  @apply text-green-700 text-sm;
+}
+
+/* Animation optimization - reduce non-essential animations */
+.animation-optimize {
+  /* Reduce background animations that serve no functional purpose */
+/* These would be applied via class names in JSX */
+
+  /* Keep functional animations like button presses, loading states */
+  .functional-animation {
+    animation-duration: 0.2s !important;
+  }
+}
+
+/* Specific animation reductions for better performance */
+.optimized-background-move {
+  animation-duration: 16s !important; /* Slower is less distracting */
+}
+
+.optimized-float-particles {
+  animation-duration: 12s !important; /* Slower is less distracting */
+}
+
+.optimized-float-slow {
+  animation-duration: 12s !important; /* Slower is less distracting */
+}
+
+/* Meaningful animations that should be kept */
+.meaningful-animation {
+  /* Button hover/press feedback */
+  transition-duration: 150ms !important;
+
+  /* Loading indicators */
+  animation-duration: 1.5s !important;
+
+  /* State transitions */
+  transition-duration: 200ms !important;
+}

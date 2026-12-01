@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(pkill -f uvicorn)",
+      "Bash(kill -9 5974)",
+      "Bash(kill -9 9946)",
+      "Bash(curl -s -X POST http://localhost:8000/api/transcription/transcribe -H \"Content-Type: application/json\" -d '{}')",
+      "Bash(jobs)",
+      "Bash(curl -X POST http://localhost:8000/api/transcription/transcribe -v)",
+      "Bash(curl -X POST http://localhost:8000/api/summary/generate-from-transcript/nemo_1790601355_48aae4e4)",
+      "Bash(rtk git *)",
+      "Bash(kill -9 19610)"
+    ]
+  }
+}
