@@ -72,17 +72,29 @@ export const useAudioRecording = () => {
     }
   }, [stopAnalyser]);
 
-  // Start microphone recording
-  const startRecording = async () => {
+  // Start microphone recording (pass { skipRecorder: true } when streaming live via LiveKit)
+  const startRecording = async (options = {}) => {
+    const { skipRecorder = false } = options || {};
     try {
       setIsMicAvailable(true);
       console.log('[AUDIO] startRecording called');
 
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
       streamRef.current = stream;
       console.log('[AUDIO] Media stream obtained:', stream);
 
       startAnalyser(stream);
+
+      if (skipRecorder) {
+        setMediaRecorder(null);
+        return stream;
+      }
 
       const recorder = new MediaRecorder(stream);
       setMediaRecorder(recorder);

@@ -4,10 +4,64 @@ import base64
 import hashlib
 import hmac
 import json
+import os
+import secrets
 import time
 from typing import Any, Dict, Optional
 
 from app.core.config import get_settings
+
+# One-time short-TTL pairing code store: code -> (session_id, expires_at)
+_PAIRING_CODES: Dict[str, tuple[str, float]] = {}
+
+
+def get_session_secret() -> str:
+    return os.getenv("NIKS_SESSION_SECRET", "niks-local-dev-session-secret")
+
+
+def is_auth_required() -> bool:
+    return os.getenv("NIKS_AUTH_REQUIRED", "false").strip().lower() == "true"
+
+
+def create_session_token(
+    session_id: str,
+    role: str = "host",
+    ttl_seconds: Optional[int] = None,
+) -> str:
+    ttl = ttl_seconds or int(os.getenv("NIKS_SESSION_TOKEN_TTL_SECONDS", "3600"))
+    return create_jwt(
+        {"session_id": session_id, "role": role},
+        secret=get_session_secret(),
+        expires_in_seconds=ttl,
+    )
+
+
+def verify_session_token(token: str, expected_session_id: Optional[str] = None) -> Dict[str, Any]:
+    claims = decode_jwt(token, secret=get_session_secret())
+    if expected_session_id and claims.get("session_id") != expected_session_id:
+        raise ValueError("Token session_id mismatch")
+    return claims
+
+
+def create_pairing_code(session_id: str, ttl_seconds: int = 120) -> str:
+    now = time.time()
+    # Prune expired codes in O(k)
+    for k in [c for c, (_, exp) in _PAIRING_CODES.items() if exp <= now]:
+        _PAIRING_CODES.pop(k, None)
+    code = "".join(secrets.choice("ABCDEFGHJKLMNPQRSTUVWXYZ23456789") for _ in range(6))
+    _PAIRING_CODES[code] = (session_id, now + ttl_seconds)
+    return code
+
+
+def consume_pairing_code(code: str) -> Optional[str]:
+    normalized = (code or "").strip().upper()
+    entry = _PAIRING_CODES.pop(normalized, None)
+    if entry is None:
+        return None
+    session_id, exp = entry
+    if time.time() > exp:
+        return None
+    return session_id
 
 
 def _b64url_encode(data: bytes) -> str:

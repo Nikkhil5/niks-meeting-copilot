@@ -5,11 +5,12 @@ import json
 import logging
 from typing import Dict, Literal, Optional
 
-from agents.acoustic_diarizer import AcousticDiarizer
+from agents.acoustic_diarizer import create_diarizer
 from agents.audio_processor import BoundedAudioQueue, convert_to_sarvam_pcm16
 from agents.realtime_intelligence import RealtimeIntelligenceEngine
 from agents.sarvam_realtime_stt import SarvamRealtimeSTTClient
 from agents.transcript_events import TranscriptEventEmitter
+from agents.utterance_aligner import UtteranceAligner
 from app.core.config import get_settings
 from app.core.security import create_livekit_token
 from app.services.event_bus import event_bus
@@ -45,6 +46,7 @@ class MeetingRoomAgent:
             session_id=session_id,
             publish_fn=self.emitter.publish_intelligence_event,
         )
+        self.aligner = UtteranceAligner()
         self._track_tasks: Dict[str, asyncio.Task] = {}
         self._track_queues: Dict[str, BoundedAudioQueue] = {}
         self._stt_clients: Dict[str, SarvamRealtimeSTTClient] = {}
@@ -72,7 +74,8 @@ class MeetingRoomAgent:
 
         queue = BoundedAudioQueue(maxsize=100)
         stt_client = SarvamRealtimeSTTClient()
-        diarizer = AcousticDiarizer(prefix="Speaker")
+        is_mic = source_type == "microphone_audio"
+        diarizer = None if is_mic else create_diarizer(prefix="Speaker")
         self._track_queues[track_id] = queue
         self._stt_clients[track_id] = stt_client
 
@@ -88,7 +91,22 @@ class MeetingRoomAgent:
                 await self.intelligence.handle_vad_event(ev["event"], ev.get("received_at"))
             elif ev.get("kind") == "transcript":
                 is_final_seg = bool(ev.get("is_final"))
-                speaker_label, pitch_hz = diarizer.assign_speaker(is_final=is_final_seg)
+                assign_fn = (
+                    (lambda _f: ("You", None))
+                    if is_mic
+                    else (lambda f: diarizer.assign_speaker(is_final=f))
+                )
+                drop_echo, speaker_label, pitch_hz, start_ms, end_ms = self.aligner.align_transcript(
+                    track_id=track_id,
+                    source_type=source_type,
+                    text=ev["text"],
+                    is_final=is_final_seg,
+                    assign_fn=assign_fn,
+                )
+                if drop_echo:
+                    logger.debug("Dropped mic echo duplicate for session %s: %s", self.session_id, ev["text"])
+                    return
+
                 asyncio.create_task(
                     self.emitter.emit(
                         text=ev["text"],
@@ -96,8 +114,8 @@ class MeetingRoomAgent:
                         track_id=track_id,
                         source_type=source_type,
                         language=ev.get("language", "en-IN"),
-                        start_timestamp=int(ev.get("start_timestamp", 0)),
-                        end_timestamp=int(ev.get("end_timestamp", 0)),
+                        start_timestamp=start_ms,
+                        end_timestamp=end_ms,
                         speaker_label=speaker_label,
                         pitch_hz=pitch_hz,
                     )
@@ -140,7 +158,9 @@ class MeetingRoomAgent:
                     channels = int(getattr(frame, "num_channels", 1))
                     pcm16 = convert_to_sarvam_pcm16(raw_pcm, sample_rate=sample_rate, channels=channels)
                     if pcm16:
-                        diarizer.process_pcm16(pcm16)
+                        self.aligner.advance_audio_clock(track_id, pcm16)
+                        if diarizer is not None:
+                            diarizer.process_pcm16(pcm16)
                         pcm_batch.extend(pcm16)
                         if len(pcm_batch) >= batch_bytes:
                             queue.put_nowait_drop_oldest(bytes(pcm_batch))

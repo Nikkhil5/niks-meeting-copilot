@@ -96,7 +96,7 @@ class QuestionDetector:
         )
 
         # Ordinary declarative statements without interrogative cues stay below threshold
-        is_candidate = len(words) >= 1
+        is_candidate = score >= 0.35 and not (len(words) < 3 and not has_qmark)
 
         q_type = "general"
         if is_followup:

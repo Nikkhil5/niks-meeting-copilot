@@ -121,8 +121,14 @@ describe('useAudioRecording - Complete Recording Flow', () => {
       await result.current.startRecording();
     });
 
-    // Verify getUserMedia was called
-    expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledWith({ audio: true });
+    // Verify getUserMedia was called with echoCancellation + noiseSuppression
+    expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledWith({
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      },
+    });
 
     // Verify MediaRecorder was created and started
     expect(MediaRecorder).toHaveBeenCalled();

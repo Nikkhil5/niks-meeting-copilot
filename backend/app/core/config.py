@@ -41,6 +41,20 @@ class Settings:
     CHROMA_PERSIST_DIRECTORY: str = os.getenv("CHROMA_PERSIST_DIRECTORY", "./chroma_db")
     EMBEDDING_MODEL: str = os.getenv("EMBEDDING_MODEL", "paraphrase-MiniLM-L3-v2")
 
+    SUPPORTED_SARVAM_MODELS = frozenset({"saaras:v4", "saarika:v2.5", "saarika:v2", "saaras:v2.5"})
+
+    def validate_model_ids(self) -> None:
+        """Fail fast with a clear error if configured STT or LLM model IDs are invalid."""
+        if self.SARVAM_STT_MODEL not in self.SUPPORTED_SARVAM_MODELS:
+            raise ValueError(
+                f"Unsupported SARVAM_STT_MODEL '{self.SARVAM_STT_MODEL}'. "
+                f"Expected one of: {sorted(self.SUPPORTED_SARVAM_MODELS)}"
+            )
+        if not self.GEMINI_MODEL or not self.GEMINI_MODEL.startswith("gemini-"):
+            raise ValueError(
+                f"Invalid GEMINI_MODEL '{self.GEMINI_MODEL}'. Expected a valid 'gemini-*' model ID."
+            )
+
 
 @lru_cache()
 def get_settings() -> Settings:

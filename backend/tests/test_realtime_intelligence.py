@@ -85,13 +85,19 @@ class TestRealtimeIntelligence(unittest.TestCase):
                 mem.add_utterance(f"utterance {i}")
             self.assertEqual(len(mem.recent_utterances), 12)
 
-            with patch("app.services.realtime_context.rag_service.search_documents", return_value={"results": [{"content": "doc1"}]}):
+            with patch("app.services.realtime_context.rag_service.search_documents", return_value={"results": [{"content": "doc1"}]}) as mock_search:
                 t1 = prefetcher.schedule_prefetch("s1", "What is FastAPI?")
                 t2 = prefetcher.schedule_prefetch("s1", "How does ChromaDB store embeddings?")
                 await asyncio.sleep(0.08)
                 self.assertTrue(t1.cancelled())
                 ctx = await prefetcher.get_or_prepare_context("s1", "How does ChromaDB store embeddings?")
                 self.assertEqual(len(ctx.rag_chunks), 1)
+
+                # Follow-up query rewrite uses last Q&A turn for ChromaDB search
+                mem.add_qa("How does ChromaDB store embeddings?", "It stores vectors in HNSW.")
+                await prefetcher.get_or_prepare_context("s1", "How would you scale it?")
+                called_query = mock_search.call_args[0][0]
+                self.assertIn("ChromaDB", called_query)
                 prefetcher.clear_session("s1")
 
         asyncio.run(_run())
@@ -121,12 +127,16 @@ class TestRealtimeIntelligence(unittest.TestCase):
                 await engine.handle_final_transcript("What is FastAPI?", source_type="tab_audio")
                 # Duplicate final should be suppressed
                 await engine.handle_final_transcript("What is FastAPI?", source_type="tab_audio")
+                if engine._debounce_task is not None:
+                    await engine._debounce_task
                 if engine._active_answer_task is not None:
                     await engine._active_answer_task
 
                 types = [t for t, _ in events]
-                self.assertIn("question.candidate", types)
+                self.assertNotIn("question.candidate", types)
                 self.assertIn("question.detected", types)
+                self.assertIn("context.preparing", types)
+                self.assertIn("context.ready", types)
                 self.assertIn("assistant.answer.started", types)
                 self.assertIn("assistant.answer.delta", types)
                 self.assertIn("assistant.answer.completed", types)

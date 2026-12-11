@@ -107,12 +107,41 @@ class RealtimeContextPrefetcher:
         )
         return system_prompt, prompt
 
+    def rewrite_followup_query(self, session_id: str, question: str) -> str:
+        """Rewrite ambiguous follow-ups into standalone RAG queries using last N turns (<1ms)."""
+        cleaned = (question or "").strip()
+        if not cleaned:
+            return cleaned
+        lowered = cleaned.lower()
+        words = lowered.split()
+        pronouns = {"it", "that", "this", "they", "them", "those", "there", "iska", "uska", "ispe", "woh"}
+        is_followup = (
+            any(w.strip("?.!,") in pronouns for w in words)
+            or lowered.startswith(("and ", "what about", "how about", "why did you", "aur "))
+        )
+        if not is_followup or len(words) > 10:
+            return cleaned
+
+        mem = self.get_memory(session_id)
+        context_hint = ""
+        if mem.qa_history:
+            context_hint = mem.qa_history[-1]["q"]
+        elif mem.recent_utterances:
+            # Strip "[source_type] " prefix if present
+            last_u = mem.recent_utterances[-1]
+            context_hint = last_u.split("] ", 1)[-1] if "] " in last_u else last_u
+
+        if not context_hint:
+            return cleaned
+        return f"{cleaned} (context: {context_hint[:140]})"
+
     async def _run_prefetch(self, session_id: str, question: str, skip_debounce: bool = False) -> PreparedContext:
         if not skip_debounce and self.debounce_seconds > 0:
             await asyncio.sleep(self.debounce_seconds)
 
         started_at = time.perf_counter()
-        rag_resp = await asyncio.to_thread(rag_service.search_documents, question, self.max_chunks)
+        search_query = self.rewrite_followup_query(session_id, question)
+        rag_resp = await asyncio.to_thread(rag_service.search_documents, search_query, self.max_chunks)
         rag_chunks = rag_resp.get("results", []) if isinstance(rag_resp, dict) else []
         system_prompt, prompt = self.build_prompts(session_id, question, rag_chunks)
         ready_at = time.perf_counter()

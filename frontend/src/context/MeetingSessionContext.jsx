@@ -84,6 +84,9 @@ export const MeetingSessionProvider = ({ children }) => {
     const payload = msg.payload || {};
     if (payload.event_id) {
       if (seenEventIdsRef.current.has(payload.event_id)) return;
+      if (seenEventIdsRef.current.size >= 5000) {
+        seenEventIdsRef.current.clear();
+      }
       seenEventIdsRef.current.add(payload.event_id);
     }
 

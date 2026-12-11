@@ -82,7 +82,7 @@ export const niksApi = {
     const formData = new FormData();
     formData.append('file', file);
 
-    const response = await fetch(`${API_BASE_URL}/api/documents/upload`, {
+    const response = await fetch(`${API_BASE_URL}/api/v1/documents/upload`, {
       method: 'POST',
       body: formData
     });
@@ -102,7 +102,7 @@ export const niksApi = {
       formData.append('document_id', documentId);
     }
 
-    const response = await fetch(`${API_BASE_URL}/api/documents/process`, {
+    const response = await fetch(`${API_BASE_URL}/api/v1/documents/process`, {
       method: 'POST',
       body: formData
     });
@@ -116,7 +116,7 @@ export const niksApi = {
 
   // List uploaded documents
   listDocuments: async () => {
-    const response = await fetch(`${API_BASE_URL}/api/documents/`);
+    const response = await fetch(`${API_BASE_URL}/api/v1/documents/`);
     if (!response.ok) {
       throw new Error('Failed to list documents');
     }
@@ -125,7 +125,7 @@ export const niksApi = {
 
   // Get document processing progress
   getDocumentProgress: async (taskId) => {
-    const response = await fetch(`${API_BASE_URL}/api/documents/progress/${taskId}`);
+    const response = await fetch(`${API_BASE_URL}/api/v1/documents/progress/${taskId}`);
     if (!response.ok) {
       throw new Error('Failed to get document processing progress');
     }
@@ -244,13 +244,27 @@ export const niksApi = {
   },
 
   // Get LiveKit room token for v1 session
-  getLiveKitToken: async (sessionId, sourceType = 'observer') => {
+  getLiveKitToken: async (sessionId, sourceType = 'observer', sessionToken = null) => {
+    const headers = { 'Content-Type': 'application/json' };
+    if (sessionToken) headers.Authorization = `Bearer ${sessionToken}`;
     const response = await fetch(`${API_BASE_URL}/api/v1/livekit/token`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({ session_id: sessionId, source_type: sourceType })
     });
     if (!response.ok) throw new Error('Failed to get LiveKit token');
+    return response.json();
+  },
+
+  // Issue one-time pairing code for Chrome extension
+  createPairingCode: async (sessionId, sessionToken = null) => {
+    const headers = {};
+    if (sessionToken) headers.Authorization = `Bearer ${sessionToken}`;
+    const response = await fetch(`${API_BASE_URL}/api/v1/sessions/${sessionId}/pairing-code`, {
+      method: 'POST',
+      headers
+    });
+    if (!response.ok) throw new Error('Failed to issue pairing code');
     return response.json();
   },
 
@@ -267,6 +281,19 @@ export const niksApi = {
       })
     });
     if (!response.ok) throw new Error('Failed to get meeting-aware answer');
+    return response.json();
+  },
+
+  // Save note to session
+  saveSessionNote: async (sessionId, { question = '', content }, sessionToken = null) => {
+    const headers = { 'Content-Type': 'application/json' };
+    if (sessionToken) headers.Authorization = `Bearer ${sessionToken}`;
+    const response = await fetch(`${API_BASE_URL}/api/v1/sessions/${sessionId}/notes`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ question, content })
+    });
+    if (!response.ok) throw new Error('Failed to save note');
     return response.json();
   },
 

@@ -14,8 +14,64 @@
   let fallbackRecorder = null;
   let fallbackTimer = null;
   let activeSessionId = null;
+  let activeBaseUrl = null;
+  let activeSessionToken = null;
+  let ws = null;
+  let wsReconnectTimer = null;
+  let wsAttempt = 0;
+  let lastSeq = 0;
   let isStopping = false;
   let isPaused = false;
+
+  function connectSessionWs(baseUrl, sessionId, sessionToken) {
+    if (!baseUrl || !sessionId) return;
+    if (wsReconnectTimer) {
+      clearTimeout(wsReconnectTimer);
+      wsReconnectTimer = null;
+    }
+    if (ws) {
+      try { ws.close(); } catch {}
+      ws = null;
+    }
+    const qsParams = new URLSearchParams();
+    if (sessionToken) qsParams.set("token", sessionToken);
+    if (lastSeq > 0) qsParams.set("last_seq", String(lastSeq));
+    const qs = qsParams.toString() ? `?${qsParams.toString()}` : "";
+    const wsUrl = baseUrl.replace(/^http/, "ws") + `/api/v1/sessions/${sessionId}/events${qs}`;
+    ws = new WebSocket(wsUrl);
+
+    ws.onopen = () => {
+      wsAttempt = 0;
+      chrome.runtime.sendMessage({ type: "NIKS_OFFSCREEN_WS_STATUS", status: "connected", sessionId });
+    };
+
+    ws.onmessage = (event) => {
+      try {
+        const msg = JSON.parse(event.data);
+        if (typeof msg.seq === "number" && msg.seq > lastSeq) {
+          lastSeq = msg.seq;
+        }
+        chrome.runtime.sendMessage({ type: "NIKS_OFFSCREEN_WS_EVENT", event: msg });
+      } catch {}
+    };
+
+    ws.onclose = () => {
+      ws = null;
+      if (isStopping || !activeSessionId) return;
+      chrome.runtime.sendMessage({ type: "NIKS_OFFSCREEN_WS_STATUS", status: "reconnecting", sessionId });
+      const delay = Math.min(10000, 1000 * Math.pow(2, wsAttempt));
+      wsAttempt += 1;
+      wsReconnectTimer = setTimeout(() => {
+        if (!isStopping && activeSessionId) {
+          connectSessionWs(activeBaseUrl, activeSessionId, activeSessionToken);
+        }
+      }, delay);
+    };
+
+    ws.onerror = () => {
+      chrome.runtime.sendMessage({ type: "NIKS_OFFSCREEN_WS_STATUS", status: "error", sessionId });
+    };
+  }
 
   function blobToBase64(blob) {
     return new Promise((resolve, reject) => {
@@ -88,10 +144,18 @@
     runCycle();
   }
 
-  async function startCapture({ sessionId, streamId, includeMic, livekitUrl, livekitToken }) {
+  async function startCapture({ sessionId, streamId, includeMic, livekitUrl, livekitToken, baseUrl, sessionToken }) {
     await stopCapture();
     isStopping = false;
     activeSessionId = sessionId;
+    activeBaseUrl = baseUrl || "http://localhost:8000";
+    activeSessionToken = sessionToken || null;
+    lastSeq = 0;
+    wsAttempt = 0;
+
+    if (activeSessionId && activeBaseUrl) {
+      connectSessionWs(activeBaseUrl, activeSessionId, activeSessionToken);
+    }
 
     tabStream = await acquireTabAudio(streamId);
     const tabTrack = tabStream.getAudioTracks()[0];
@@ -175,7 +239,17 @@
       } catch {}
       audioCtx = null;
     }
+    if (wsReconnectTimer) {
+      clearTimeout(wsReconnectTimer);
+      wsReconnectTimer = null;
+    }
+    if (ws) {
+      try { ws.close(); } catch {}
+      ws = null;
+    }
     activeSessionId = null;
+    activeBaseUrl = null;
+    activeSessionToken = null;
   }
 
   async function pauseCapture() {

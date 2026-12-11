@@ -1,12 +1,11 @@
 .App {
-  text-align: center;
   min-height: 100vh;
-  background: linear-gradient(to bottom, #111628, #1b2236);
-  color: #f2efe8;
+  background: var(--bg, #F3F4FB);
+  color: var(--text, #14183A);
+  font-family: "Instrument Sans", system-ui, -apple-system, sans-serif;
 }
 
 .main-content {
-  max-width: 800px;
-  margin: 0 auto;
-  padding: 40px 20px;
+  width: 100%;
+  min-height: 100vh;
 }

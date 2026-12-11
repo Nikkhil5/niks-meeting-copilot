@@ -92,3 +92,27 @@ class ActionItem(Base):
     created_at = Column(DateTime(timezone=True), default=_utcnow, nullable=False)
 
     session = relationship("MeetingSession", back_populates="action_items")
+
+
+class SessionEventRecord(Base):
+    __tablename__ = "session_events"
+    __table_args__ = (
+        Index("ix_session_events_session_seq", "session_id", "seq", unique=True),
+    )
+
+    id = Column(String(36), primary_key=True, default=_new_uuid)
+    session_id = Column(String(36), ForeignKey("meeting_sessions.id", ondelete="CASCADE"), nullable=False, index=True)
+    seq = Column(Integer, nullable=False)
+    event_type = Column(String(64), nullable=False)
+    payload_json = Column(Text, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=_utcnow, nullable=False)
+
+
+class SessionNote(Base):
+    __tablename__ = "session_notes"
+
+    id = Column(String(36), primary_key=True, default=_new_uuid)
+    session_id = Column(String(36), ForeignKey("meeting_sessions.id", ondelete="CASCADE"), nullable=False, index=True)
+    question = Column(Text, nullable=False, default="")
+    content = Column(Text, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=_utcnow, nullable=False)

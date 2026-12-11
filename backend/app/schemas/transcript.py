@@ -39,6 +39,23 @@ class SessionResponse(BaseModel):
     mic_audio_enabled: bool
     started_at: str
     ended_at: Optional[str] = None
+    session_token: Optional[str] = None
+
+
+class PairingCodeResponse(BaseModel):
+    pairing_code: str
+    session_id: str
+    expires_in: int = 120
+
+
+class PairingExchangeRequest(BaseModel):
+    pairing_code: str = Field(..., min_length=4, max_length=16)
+
+
+class PairingExchangeResponse(BaseModel):
+    session_id: str
+    session_token: str
+    expires_in: int
 
 
 class LiveKitTokenRequest(BaseModel):

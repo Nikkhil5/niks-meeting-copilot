@@ -12,7 +12,7 @@ const formatDuration = (ms) => {
 function ElapsedTimer() {
   const elapsedMs = useMeetingTimer();
   return (
-    <span className="niks-ws-pill niks-mono" data-testid="ws-elapsed-time">
+    <span className="niks-ws-pill niks-mono" id="timer" data-testid="ws-elapsed-time">
       {formatDuration(elapsedMs)}
     </span>
   );
@@ -49,31 +49,35 @@ export default function WorkspaceHeader({
     wsStatus === 'reconnecting'
       ? 'RECONNECTING'
       : isPaused
-      ? 'PAUSED'
+      ? 'Paused'
+      : isRecording
+      ? 'Live'
       : niksStatus || 'OFFLINE';
 
   return (
-    <header className="niks-ws-header">
-      <div className="niks-ws-brand">
-        <span className="niks-ws-wordmark">NIKS</span>
-        <span className="niks-ws-subtitle niks-mono">AI Meeting Copilot</span>
-      </div>
+    <header className={`niks-ws-header ${isPaused ? 'paused' : ''}`}>
+      <span className="niks-brand">
+        <i className="niks-logo niks-logo--sm" aria-hidden="true" />
+        NIKS
+      </span>
 
-      <div className="niks-ws-meta">
-        <span className="niks-ws-pill" title="Meeting Name">
-          {meetingTitle || 'Live Meeting Session'}
-        </span>
-        <span className="niks-ws-pill niks-mono" title="Platform">
-          {platform || 'Browser'}
-        </span>
-        <span className="niks-ws-pill niks-mono" data-testid="ws-status-badge">
-          <span className={dotClass} />
-          {statusLabel}
-        </span>
-        <ElapsedTimer />
-      </div>
+      <span className="niks-ws-pill" data-testid="ws-status-badge">
+        <span className={dotClass} />
+        <span id="status">{statusLabel}</span>
+      </span>
 
-      <div className="niks-ws-actions">
+      <ElapsedTimer />
+
+      <span className="niks-ws-pill" title="Meeting Name">
+        {meetingTitle || 'Live Meeting Session'}
+      </span>
+      <span className="niks-ws-pill" title="Platform">
+        {platform || 'Google Meet'}
+      </span>
+
+      <span className="flex-1" />
+
+      <div className="flex items-center gap-2">
         {!isRecording && !isPaused ? (
           <button
             type="button"
@@ -90,7 +94,6 @@ export default function WorkspaceHeader({
             className="niks-btn"
             onClick={onTogglePause}
             disabled={!isMeetingActive}
-            title={!isMeetingActive ? 'Start a meeting session to pause' : isPaused ? 'Resume session' : 'Pause session'}
           >
             {isPaused ? <Play size={14} /> : <Pause size={14} />}
             {isPaused ? 'Resume' : 'Pause'}

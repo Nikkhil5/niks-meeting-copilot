@@ -2,8 +2,9 @@
 
 import asyncio
 import logging
-import struct
 from typing import Optional
+
+import numpy as np
 
 logger = logging.getLogger(__name__)
 
@@ -13,7 +14,7 @@ BYTES_PER_SAMPLE = 2  # int16 little-endian
 
 
 def downmix_to_mono_int16(pcm_bytes: bytes, channels: int) -> bytes:
-    """Downmix interleaved int16 little-endian PCM bytes to mono."""
+    """Downmix interleaved int16 little-endian PCM bytes to mono in vectorized O(n)."""
     if channels <= 1 or not pcm_bytes:
         return pcm_bytes
 
@@ -22,16 +23,13 @@ def downmix_to_mono_int16(pcm_bytes: bytes, channels: int) -> bytes:
     if usable_samples == 0:
         return b""
 
-    samples = struct.unpack(f"<{usable_samples}h", pcm_bytes[: usable_samples * BYTES_PER_SAMPLE])
-    mono = []
-    for i in range(0, usable_samples, channels):
-        avg = sum(samples[i : i + channels]) // channels
-        mono.append(max(-32768, min(32767, avg)))
-    return struct.pack(f"<{len(mono)}h", *mono)
+    samples = np.frombuffer(pcm_bytes, dtype="<i2", count=usable_samples)
+    mono = samples.reshape(-1, channels).astype(np.int32).mean(axis=1)
+    return np.clip(mono, -32768, 32767).astype("<i2").tobytes()
 
 
 def resample_pcm16_linear(pcm_bytes: bytes, src_rate: int, dst_rate: int = TARGET_SAMPLE_RATE) -> bytes:
-    """Resample mono int16 little-endian PCM bytes using linear interpolation."""
+    """Resample mono int16 little-endian PCM bytes using vectorized O(n) linear interpolation."""
     if src_rate <= 0 or src_rate == dst_rate or not pcm_bytes:
         return pcm_bytes
 
@@ -39,21 +37,12 @@ def resample_pcm16_linear(pcm_bytes: bytes, src_rate: int, dst_rate: int = TARGE
     if count < 2:
         return pcm_bytes
 
-    samples = struct.unpack(f"<{count}h", pcm_bytes[: count * BYTES_PER_SAMPLE])
+    samples = np.frombuffer(pcm_bytes, dtype="<i2", count=count).astype(np.float32)
     out_count = max(1, int(round(count * dst_rate / src_rate)))
-    ratio = (count - 1) / max(1, out_count - 1) if out_count > 1 else 0.0
-
-    resampled = []
-    for i in range(out_count):
-        pos = i * ratio
-        idx = int(pos)
-        frac = pos - idx
-        s0 = samples[idx]
-        s1 = samples[min(idx + 1, count - 1)]
-        val = int(round(s0 + (s1 - s0) * frac))
-        resampled.append(max(-32768, min(32767, val)))
-
-    return struct.pack(f"<{len(resampled)}h", *resampled)
+    x_new = np.linspace(0.0, float(count - 1), num=out_count, dtype=np.float32)
+    x_old = np.arange(count, dtype=np.float32)
+    resampled = np.interp(x_new, x_old, samples)
+    return np.clip(np.rint(resampled), -32768, 32767).astype("<i2").tobytes()
 
 
 def convert_to_sarvam_pcm16(pcm_bytes: bytes, sample_rate: int, channels: int) -> bytes:

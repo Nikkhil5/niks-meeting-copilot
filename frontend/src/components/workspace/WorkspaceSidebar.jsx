@@ -4,10 +4,7 @@ import {
   MessageSquareText,
   StickyNote,
   BookOpen,
-  FileText,
   Plus,
-  Mic,
-  MonitorSpeaker,
 } from 'lucide-react';
 import { useMeetingSession } from '../../context/MeetingSessionContext';
 import { niksApi } from '../../services/niksApi';
@@ -31,10 +28,6 @@ export default function WorkspaceSidebar({
   const [isUploading, setIsUploading] = useState(false);
   const [uploadError, setUploadError] = useState('');
 
-  const handleAddDocClick = () => {
-    fileInputRef.current?.click();
-  };
-
   const handleFileChange = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -53,101 +46,80 @@ export default function WorkspaceSidebar({
 
   return (
     <aside className={`niks-panel ${className}`} aria-label="Workspace navigation">
-      <div className="niks-panel__head">
-        <h2 className="niks-panel__title">Workspace</h2>
-      </div>
-
-      <div className="niks-panel__body">
-        <nav className="flex flex-col gap-1" aria-label="Primary">
-          {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
-            const active = activeNav === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                onClick={() => onSelectNav(id)}
-                className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors text-left"
-                style={{
-                  background: active ? 'rgba(167, 139, 250, 0.14)' : 'transparent',
-                  color: active ? '#f2efe8' : '#8a8fa3',
-                  border: active
-                    ? '1px solid rgba(167, 139, 250, 0.35)'
-                    : '1px solid transparent',
-                }}
-              >
-                <Icon size={15} />
-                <span>{label}</span>
-              </button>
-            );
-          })}
+      <div className="niks-side-sec">
+        <h4 className="niks-side-h4">Workspace</h4>
+        <nav className="flex flex-col gap-0.5" aria-label="Primary">
+          {NAV_ITEMS.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => onSelectNav(id)}
+              className={`niks-nav-item ${activeNav === id ? 'on' : ''}`}
+            >
+              <Icon size={15} />
+              <span>{label}</span>
+            </button>
+          ))}
         </nav>
 
-        <div className="pt-3 border-t border-[rgba(138,143,163,0.2)] flex flex-col gap-2">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-[#8a8fa3] niks-mono">
-              Prepared Context
-            </span>
-            <button
-              type="button"
-              className="niks-btn"
-              style={{ padding: '3px 8px', fontSize: '0.72rem' }}
-              onClick={handleAddDocClick}
-              disabled={isUploading}
-            >
-              <Plus size={12} />
-              {isUploading ? 'Adding…' : 'Add document'}
-            </button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".pdf,application/pdf"
-              className="hidden"
-              onChange={handleFileChange}
-            />
-          </div>
-
-          {uploadError && (
-            <p className="text-xs text-[#fca5a5]">{uploadError}</p>
-          )}
-
-          {documents.length === 0 ? (
-            <p className="text-xs text-[#8a8fa3]">No documents uploaded yet.</p>
-          ) : (
-            <ul className="flex flex-col gap-1.5">
-              {documents.map((doc) => (
-                <li
-                  key={doc.filename}
-                  className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs"
-                  style={{
-                    background: '#171510',
-                    border: '1px solid rgba(138, 143, 163, 0.18)',
-                  }}
-                >
-                  <FileText size={13} className="text-[#bf8f4f] flex-shrink-0" />
-                  <span className="truncate flex-1 text-[#f2efe8]">{doc.filename}</span>
-                </li>
-              ))}
-            </ul>
-          )}
+        <div className="flex items-center justify-between mt-4 mb-2">
+          <h4 className="niks-side-h4 m-0">Prepared context</h4>
+          <button
+            type="button"
+            className="niks-btn"
+            style={{ padding: '4px 8px', fontSize: '11px' }}
+            onClick={() => fileInputRef.current?.click()}
+            disabled={isUploading}
+          >
+            <Plus size={12} />
+            {isUploading ? 'Adding…' : 'Add'}
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".pdf,application/pdf"
+            className="hidden"
+            onChange={handleFileChange}
+          />
         </div>
-      </div>
 
-      <div className="p-3 border-t border-[rgba(138,143,163,0.2)] bg-[#171510] flex flex-col gap-1.5 text-xs niks-mono">
-        <div className="flex items-center justify-between">
-          <span className="flex items-center gap-1.5 text-[#8a8fa3]">
-            <Mic size={13} />
-            Microphone
-          </span>
-          <span style={{ color: micAudioActive ? '#22c55e' : '#8a8fa3' }}>
+        {uploadError && <p className="text-xs text-[#E5484D] mb-2">{uploadError}</p>}
+
+        {documents.length === 0 ? (
+          <p className="text-xs" style={{ color: 'var(--mute)' }}>
+            No documents uploaded yet.
+          </p>
+        ) : (
+          documents.map((doc) => (
+            <div key={doc.filename} className="niks-doc-chip">
+              <span className="niks-doc-badge">PDF</span>
+              <span className="truncate flex-1">
+                {doc.filename}
+                <br />
+                <small style={{ color: 'var(--mute)' }}>
+                  {Math.max(1, Math.round((doc.size || 0) / 1024))} KB
+                </small>
+              </span>
+            </div>
+          ))
+        )}
+
+        <h4 className="niks-side-h4">Inputs</h4>
+        <div className="niks-meter-row">
+          <span>Mic</span>
+          <div className="niks-meter">
+            <i style={{ width: micAudioActive ? '72%' : '4%' }} />
+          </div>
+          <span className="text-[11px]" style={{ color: micAudioActive ? 'var(--ok)' : 'var(--mute)' }}>
             {micAudioActive ? 'ACTIVE' : 'IDLE'}
           </span>
         </div>
-        <div className="flex items-center justify-between">
-          <span className="flex items-center gap-1.5 text-[#8a8fa3]">
-            <MonitorSpeaker size={13} />
-            Tab Audio
-          </span>
-          <span style={{ color: tabAudioActive ? '#22c55e' : '#8a8fa3' }}>
+        <div className="niks-meter-row">
+          <span>Tab</span>
+          <div className="niks-meter t">
+            <i style={{ width: tabAudioActive ? '72%' : '4%' }} />
+          </div>
+          <span className="text-[11px]" style={{ color: tabAudioActive ? 'var(--ok)' : 'var(--mute)' }}>
             {tabAudioActive ? 'ACTIVE' : 'IDLE'}
           </span>
         </div>

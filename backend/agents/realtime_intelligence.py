@@ -76,8 +76,10 @@ class RealtimeIntelligenceEngine:
         self.current_partial_text: str = ""
         self.current_candidate: Optional[Dict[str, Any]] = None
         self.speculative_enabled: bool = os.getenv("SPECULATIVE_GENERATION_ENABLED", "false").lower() == "true"
+        self.question_debounce_seconds: float = float(os.getenv("QUESTION_DEBOUNCE_SECONDS", "0.15"))
 
         self._active_answer_task: Optional[asyncio.Task] = None
+        self._debounce_task: Optional[asyncio.Task] = None
         self._active_response_id: Optional[str] = None
         self._latency = LatencyTracker()
 
@@ -120,7 +122,7 @@ class RealtimeIntelligenceEngine:
             self._latency.speech_end_at = ts
 
     async def handle_partial_transcript(self, text: str, received_at: Optional[float] = None) -> None:
-        """Update rolling hypothesis, detect candidate questions, and trigger debounced RAG prefetch."""
+        """Track partial transcript latency without triggering question detection or prefetch."""
         cleaned = (text or "").strip()
         if not cleaned or cleaned == self.current_partial_text:
             return
@@ -131,37 +133,6 @@ class RealtimeIntelligenceEngine:
 
         self.current_partial_text = cleaned
         self.state = UtteranceState.PARTIAL_UPDATED
-
-        detection = self.detector.detect(cleaned, is_final=False)
-        if detection["is_candidate"] and not detection["needs_more_context"]:
-            if self._latency.question_candidate_detected_at is None:
-                self._latency.question_candidate_detected_at = time.perf_counter()
-            self.state = UtteranceState.QUESTION_CANDIDATE
-            self.current_candidate = detection
-
-            await self.publish_fn(
-                "question.candidate",
-                self._event_envelope(
-                    "question.candidate",
-                    text=str(detection["question_text"]),
-                    status="candidate",
-                    extra={
-                        "confidence": detection["confidence"],
-                        "question_type": detection["question_type"],
-                        "utterance_id": self.current_utterance_id,
-                    },
-                ),
-            )
-
-            self.state = UtteranceState.CONTEXT_PREPARING
-            self._latency.context_prefetch_started_at = time.perf_counter()
-            await self.publish_fn(
-                "context.preparing",
-                self._event_envelope("context.preparing", text=str(detection["question_text"]), status="preparing"),
-            )
-            task = realtime_context.schedule_prefetch(self.session_id, str(detection["question_text"]))
-            if task is not None:
-                asyncio.create_task(self._notify_context_ready(task, str(detection["question_text"])))
 
     async def _notify_context_ready(self, prefetch_task: asyncio.Task, question: str) -> None:
         try:
@@ -229,6 +200,9 @@ class RealtimeIntelligenceEngine:
         )
 
         await self.cancel_active_generation()
+        if self._debounce_task and not self._debounce_task.done():
+            self._debounce_task.cancel()
+
         response_id = str(uuid.uuid4())
         self._active_response_id = response_id
         latency_snapshot = LatencyTracker(
@@ -241,9 +215,16 @@ class RealtimeIntelligenceEngine:
             final_transcript_received_at=self._latency.final_transcript_received_at,
             question_confirmed_at=self._latency.question_confirmed_at,
         )
-        self._active_answer_task = asyncio.create_task(
-            self._stream_answer(response_id, cleaned, latency_snapshot)
-        )
+
+        async def _debounced_start() -> None:
+            if self.question_debounce_seconds > 0:
+                await asyncio.sleep(self.question_debounce_seconds)
+            self._active_answer_task = asyncio.create_task(
+                self._stream_answer(response_id, cleaned, latency_snapshot)
+            )
+            await self._active_answer_task
+
+        self._debounce_task = asyncio.create_task(_debounced_start())
 
     async def cancel_active_generation(self) -> None:
         if self._active_answer_task and not self._active_answer_task.done():
@@ -283,8 +264,22 @@ class RealtimeIntelligenceEngine:
         chunks_acc = []
         seq = 0
         try:
+            await self.publish_fn(
+                "context.preparing",
+                self._event_envelope("context.preparing", response_id=response_id, text=question, status="preparing"),
+            )
             ctx = await realtime_context.get_or_prepare_context(self.session_id, question)
             tracker.context_ready_at = tracker.context_ready_at or ctx.ready_at
+            await self.publish_fn(
+                "context.ready",
+                self._event_envelope(
+                    "context.ready",
+                    response_id=response_id,
+                    text=question,
+                    status="ready",
+                    extra={"chunk_count": len(ctx.rag_chunks)},
+                ),
+            )
             tracker.gemini_request_started_at = time.perf_counter()
 
             async for token in llm_gateway.generate_completion_stream(
@@ -341,7 +336,22 @@ class RealtimeIntelligenceEngine:
             )
         except asyncio.CancelledError:
             raise
+        except (asyncio.TimeoutError, TimeoutError) as exc:
+            logger.error("Gemini request timed out: %s", exc)
+            await self.publish_fn(
+                "assistant.error",
+                self._event_envelope(
+                    "assistant.error",
+                    response_id=response_id,
+                    sequence_number=seq + 1,
+                    text="Gemini timeout — please retry or ask again.",
+                    status="error",
+                ),
+            )
         except Exception as exc:
+            err_msg = str(exc)
+            if "429" in err_msg or "rate" in err_msg.lower():
+                err_msg = "Gemini rate-limit reached — please wait a moment and retry."
             logger.error("Realtime answer generation failed: %s", exc)
             await self.publish_fn(
                 "assistant.error",
@@ -349,7 +359,7 @@ class RealtimeIntelligenceEngine:
                     "assistant.error",
                     response_id=response_id,
                     sequence_number=seq + 1,
-                    text=str(exc),
+                    text=err_msg,
                     status="error",
                 ),
             )

@@ -1,21 +1,25 @@
 import React, { useState, useEffect } from 'react';
-import { Check, Copy, BookmarkPlus, RefreshCw } from 'lucide-react';
+import { Copy, BookmarkPlus, RefreshCw } from 'lucide-react';
 import { useMeetingSession } from '../../context/MeetingSessionContext';
 import { niksApi } from '../../services/niksApi';
 
 export default function AnswerPanel({ className = '' }) {
   const {
     sessionId,
+    sessionToken,
     confirmedQuestion,
     candidateQuestion,
     contextStatus,
     streamingResponses,
     niksStatus,
     handleSessionEvent,
+    addNote,
   } = useMeetingSession();
 
   const [highlightQuestion, setHighlightQuestion] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [savedNote, setSavedNote] = useState(false);
+  const [isSavingNote, setIsSavingNote] = useState(false);
   const [isRegenerating, setIsRegenerating] = useState(false);
   const [regenError, setRegenError] = useState('');
 
@@ -43,7 +47,7 @@ export default function AnswerPanel({ className = '' }) {
 
   const statusText = latestAnswer
     ? latestAnswer.status === 'streaming'
-      ? 'Generating answer…'
+      ? 'Writing answer…'
       : latestAnswer.status === 'cancelled'
       ? 'Cancelled'
       : latestAnswer.status === 'error'
@@ -52,7 +56,7 @@ export default function AnswerPanel({ className = '' }) {
     : contextStatus === 'preparing'
     ? 'Preparing context…'
     : contextStatus === 'ready'
-    ? 'Context ready'
+    ? 'Context found'
     : 'Listening for questions';
 
   const handleCopy = async () => {
@@ -62,6 +66,26 @@ export default function AnswerPanel({ className = '' }) {
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     } catch {}
+  };
+
+  const handleSaveToNotes = async () => {
+    if (!latestAnswer?.text || !sessionId || isSavingNote) return;
+    setIsSavingNote(true);
+    setRegenError('');
+    try {
+      await niksApi.saveSessionNote(
+        sessionId,
+        { question: activeQuestion, content: latestAnswer.text },
+        sessionToken
+      );
+      if (addNote) addNote(latestAnswer.text);
+      setSavedNote(true);
+      setTimeout(() => setSavedNote(false), 1800);
+    } catch (err) {
+      setRegenError(err.message || 'Failed to save note');
+    } finally {
+      setIsSavingNote(false);
+    }
   };
 
   const handleRegenerate = async () => {
@@ -89,65 +113,45 @@ export default function AnswerPanel({ className = '' }) {
 
   return (
     <aside
-      className={`niks-panel niks-panel--hud-accent ${className}`}
+      className={`niks-panel ${className}`}
       aria-label="Suggested Answer"
       data-testid="ai-answers-panel"
     >
       <div className="niks-panel__head">
         <div>
-          <h2 className="niks-panel__title">Suggested Answer</h2>
-          <p className="text-[11px] niks-mono text-[#8a8fa3] m-0 mt-0.5">{statusText}</p>
+          <h2 className="niks-panel__title">Suggested answer</h2>
+          <p className="text-xs m-0 mt-0.5" style={{ color: 'var(--mute)' }}>
+            {statusText}
+          </p>
         </div>
       </div>
 
       <div className="niks-panel__body">
-        {/* Detected Question */}
-        <div
-          className={`niks-question-box ${highlightQuestion ? 'niks-question-box--highlight' : ''}`}
-        >
-          <span className="text-[11px] niks-mono uppercase tracking-wider text-[#8a8fa3] block mb-1">
-            Detected Question
-          </span>
-          <p className="text-sm font-medium text-[#f2efe8] m-0">
-            {activeQuestion || 'No question detected yet.'}
-          </p>
+        <div className="niks-stages">
+          <div className={`niks-stage ${stagePrepDone ? 'done' : contextStatus === 'preparing' ? 'act' : ''}`}>
+            Preparing context
+          </div>
+          <div className={`niks-stage ${stageReadyDone ? 'done' : contextStatus === 'ready' && !latestAnswer ? 'act' : ''}`}>
+            Context ready
+          </div>
+          <div className={`niks-stage ${stageGenDone ? 'done' : stageGenActive ? 'act' : ''}`}>
+            Generating answer
+          </div>
         </div>
 
-        {/* Stage Indicator (real backend events only) */}
-        <div className="flex flex-col gap-1.5 px-3 py-2.5 rounded-lg bg-[#171510] border border-[rgba(138,143,163,0.18)]">
-          <StageRow
-            label="Preparing context"
-            done={stagePrepDone}
-            active={contextStatus === 'preparing'}
-          />
-          <StageRow
-            label="Context ready"
-            done={stageReadyDone}
-            active={contextStatus === 'ready' && !latestAnswer}
-          />
-          <StageRow
-            label="Generating answer"
-            done={stageGenDone}
-            active={stageGenActive}
-          />
+        <div className={`niks-question-box ${highlightQuestion ? 'niks-question-box--highlight' : ''}`}>
+          {activeQuestion || 'Waiting for a question…'}
         </div>
 
-        {/* Streaming Answer Bubble */}
         {!latestAnswer ? (
-          <div className="flex-1 flex items-center justify-center text-center text-sm text-[#8a8fa3] py-6">
-            Suggested answers will stream here when a question is detected.
+          <div className="flex-1 flex items-center justify-center text-center text-sm py-6" style={{ color: 'var(--mute)' }}>
+            Answers appear here when someone asks you a question.
           </div>
         ) : (
           <div
             data-testid={`workspace-answer-${latestAnswer.response_id}`}
-            className="p-3.5 rounded-xl text-sm leading-relaxed text-[#f2efe8]"
-            style={{
-              background: '#171510',
-              border:
-                latestAnswer.status === 'error'
-                  ? '1px solid rgba(239, 68, 68, 0.5)'
-                  : '1px solid rgba(167, 139, 250, 0.35)',
-            }}
+            className="text-[15px] leading-relaxed"
+            style={{ color: latestAnswer.status === 'error' ? 'var(--danger)' : 'var(--text)' }}
           >
             <span>{latestAnswer.text}</span>
             {latestAnswer.status === 'streaming' && (
@@ -156,10 +160,13 @@ export default function AnswerPanel({ className = '' }) {
           </div>
         )}
 
-        {regenError && <p className="text-xs text-[#fca5a5] m-0">{regenError}</p>}
+        {regenError && <p className="text-xs text-[#E5484D] m-0">{regenError}</p>}
       </div>
 
-      <div className="p-3 border-t border-[rgba(138,143,163,0.2)] bg-[#171510] flex items-center gap-2 flex-wrap">
+      <div
+        className="p-3 flex items-center gap-2 flex-wrap"
+        style={{ borderTop: '1px solid var(--line)', background: 'var(--panel)' }}
+      >
         <button
           type="button"
           className="niks-btn"
@@ -173,11 +180,11 @@ export default function AnswerPanel({ className = '' }) {
         <button
           type="button"
           className="niks-btn"
-          disabled
-          title="Save to Notes is disabled: no backend notes endpoint exists"
+          onClick={handleSaveToNotes}
+          disabled={!latestAnswer?.text || !sessionId || isSavingNote || niksStatus === 'OFFLINE'}
         >
           <BookmarkPlus size={13} />
-          Save to Notes
+          {savedNote ? 'Saved' : isSavingNote ? 'Saving…' : 'Save to Notes'}
         </button>
 
         <button
@@ -185,33 +192,11 @@ export default function AnswerPanel({ className = '' }) {
           className="niks-btn"
           onClick={handleRegenerate}
           disabled={!activeQuestion || !sessionId || isRegenerating || niksStatus === 'OFFLINE'}
-          title={
-            !activeQuestion
-              ? 'No question available to regenerate'
-              : niksStatus === 'OFFLINE'
-              ? 'Backend is offline'
-              : 'Regenerate answer'
-          }
         >
           <RefreshCw size={13} />
           {isRegenerating ? 'Regenerating…' : 'Regenerate'}
         </button>
       </div>
     </aside>
-  );
-}
-
-function StageRow({ label, done, active }) {
-  return (
-    <div className="flex items-center justify-between text-xs">
-      <span style={{ color: done || active ? '#f2efe8' : '#8a8fa3' }}>{label}</span>
-      {done ? (
-        <Check size={13} className="text-[#22c55e]" />
-      ) : active ? (
-        <span className="niks-stage-dot" />
-      ) : (
-        <span className="w-1.5 h-1.5 rounded-full bg-[rgba(138,143,163,0.35)]" />
-      )}
-    </div>
   );
 }

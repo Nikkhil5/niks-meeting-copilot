@@ -106,17 +106,19 @@ async def log_requests(request: Request, call_next):
         )
         raise
 
-# Include routers (legacy + versioned v1)
-app.include_router(documents_router, prefix="/api/documents", tags=["documents"])
+# Include routers (versioned v1 primary + legacy aliases)
+app.include_router(v1_router)
+app.include_router(documents_router, prefix="/api/documents", tags=["documents-legacy"], deprecated=True)
 app.include_router(transcription_router, prefix="/api/transcription", tags=["transcription"])
 app.include_router(qa_router, prefix="/api/qa", tags=["qa"])
 app.include_router(summary_router, prefix="/api/summary", tags=["summary"])
-app.include_router(v1_router)
 
 
 @app.on_event("startup")
 async def startup_event():
-    """Log application startup and initialize services."""
+    """Log application startup, validate model IDs, and initialize services."""
+    from app.core.config import get_settings
+    get_settings().validate_model_ids()
     init_db()
     logger.info(
         "Application startup initiated",

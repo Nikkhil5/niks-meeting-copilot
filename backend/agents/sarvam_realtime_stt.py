@@ -2,12 +2,13 @@
 
 import asyncio
 import base64
+from collections import deque
 import json
 import logging
 import os
 import random
 import time
-from typing import Any, Awaitable, Callable, Dict, Optional
+from typing import Any, Awaitable, Callable, Deque, Dict, Optional
 from urllib.parse import urlencode
 
 import websockets
@@ -48,6 +49,7 @@ class SarvamRealtimeSTTClient:
         self.max_retries = max_retries
         self._ws = None
         self._closed = False
+        self._audio_ring_buffer: Deque[bytes] = deque(maxlen=40)  # ~3.2s audio ring buffer for reconnect replay
 
     def build_ws_uri(self) -> str:
         is_realtime = "speech-to-text-realtime" in self.ws_url
@@ -149,14 +151,20 @@ class SarvamRealtimeSTTClient:
             try:
                 async with websockets.connect(uri, additional_headers=headers, ping_interval=20) as ws:
                     self._ws = ws
+                    reconnecting = attempt > 0
                     attempt = 0
                     await on_event({"kind": "status", "status": "connected"})
+
+                    if reconnecting and self._audio_ring_buffer:
+                        for buffered_frame in list(self._audio_ring_buffer):
+                            await ws.send(self.build_audio_payload(buffered_frame))
 
                     async def _send_loop() -> None:
                         while not self._closed:
                             frame = await audio_queue.get()
                             if frame is None:
                                 break
+                            self._audio_ring_buffer.append(frame)
                             await ws.send(self.build_audio_payload(frame))
 
                     async def _recv_loop() -> None:

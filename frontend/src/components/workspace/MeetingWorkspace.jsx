@@ -17,6 +17,7 @@ export default function MeetingWorkspace() {
     meetingTitle,
     isRecording,
     isPaused,
+    tabAudioActive,
     summary,
     discussionPoints,
     actionItems,
@@ -40,7 +41,9 @@ export default function MeetingWorkspace() {
   const [mobileTab, setMobileTab] = useState('transcript');
   const [documents, setDocuments] = useState([]);
   const [actionError, setActionError] = useState('');
+  const [consentDismissed, setConsentDismissed] = useState(false);
   const livekitRoomRef = useRef(null);
+  const micPubRef = useRef(null);
   const hasAutoStartedRef = useRef(false);
 
   useEffect(() => {
@@ -107,7 +110,7 @@ export default function MeetingWorkspace() {
   const handleStart = useCallback(async () => {
     setActionError('');
     try {
-      const stream = await startAudioRecording();
+      const stream = await startAudioRecording({ skipRecorder: true });
       startRecording();
       updateMeetingState({ micAudioActive: true });
       publish('MEETING_STATE_UPDATE', {
@@ -121,12 +124,13 @@ export default function MeetingWorkspace() {
           micAudioEnabled: true,
         });
         if (session && session.session_id) {
-          updateMeetingState({ sessionId: session.session_id });
-          connectSessionEvents(session.session_id);
+          const token = session.session_token || null;
+          updateMeetingState({ sessionId: session.session_id, sessionToken: token });
+          connectSessionEvents(session.session_id, token);
 
           // Connect to LiveKit and publish microphone_audio for real-time Sarvam STT
           try {
-            const lk = await niksApi.getLiveKitToken(session.session_id, 'microphone_audio');
+            const lk = await niksApi.getLiveKitToken(session.session_id, 'microphone_audio', token);
             const livekitUrl = lk?.url || lk?.livekit_url;
             if (lk && livekitUrl && lk.token) {
               const room = new Room();
@@ -140,7 +144,7 @@ export default function MeetingWorkspace() {
               const micTrack = stream?.getAudioTracks?.()[0];
               if (micTrack) {
                 const localTrack = new LocalAudioTrack(micTrack, undefined, false);
-                await room.localParticipant.publishTrack(localTrack, {
+                micPubRef.current = await room.localParticipant.publishTrack(localTrack, {
                   name: 'microphone_audio',
                 });
               }
@@ -170,8 +174,14 @@ export default function MeetingWorkspace() {
     setActionError('');
     try {
       if (isPaused) {
+        if (micPubRef.current?.unmute) {
+          await micPubRef.current.unmute();
+        }
         await niksApi.resumeSession(sessionId);
       } else {
+        if (micPubRef.current?.mute) {
+          await micPubRef.current.mute();
+        }
         await niksApi.pauseSession(sessionId);
       }
     } catch (err) {
@@ -271,6 +281,25 @@ export default function MeetingWorkspace() {
       {actionError && (
         <div className="px-4 py-2 text-xs bg-[rgba(239,68,68,0.12)] border-b border-[rgba(239,68,68,0.3)] text-[#fca5a5]">
           {actionError}
+        </div>
+      )}
+
+      {(isRecording || tabAudioActive) && !consentDismissed && (
+        <div
+          className="px-4 py-1.5 text-xs bg-[rgba(191,143,79,0.12)] border-b border-[rgba(191,143,79,0.3)] text-[#f2efe8] flex items-center justify-between gap-2"
+          role="status"
+          data-testid="recording-consent-banner"
+        >
+          <span>
+            Recording &amp; live transcription active — microphone and participant audio are being captured. Ensure participants have consented.
+          </span>
+          <button
+            type="button"
+            className="text-[11px] niks-mono text-[#bf8f4f] hover:underline flex-shrink-0"
+            onClick={() => setConsentDismissed(true)}
+          >
+            Dismiss
+          </button>
         </div>
       )}
 

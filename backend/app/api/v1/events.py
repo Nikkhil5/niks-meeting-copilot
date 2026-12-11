@@ -3,11 +3,12 @@
 import asyncio
 import logging
 
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, Body, Depends, HTTPException, WebSocket, WebSocketDisconnect, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect, status
 from sqlalchemy.orm import Session
 
+from app.core.security import is_auth_required, verify_session_token
 from app.database.session import get_db
 from app.models.db_models import MeetingSession
 from app.schemas.transcript import TranscriptEvent
@@ -58,9 +59,21 @@ async def ingest_intelligence_event(
 async def session_events_ws(
     websocket: WebSocket,
     session_id: str,
+    token: Optional[str] = Query(default=None),
+    last_seq: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
 ):
     """Stream real-time transcript, session, and assistant events over WebSocket."""
+    if token:
+        try:
+            verify_session_token(token, expected_session_id=session_id)
+        except ValueError:
+            await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+            return
+    elif is_auth_required():
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
+
     session = db.query(MeetingSession).filter(MeetingSession.id == session_id).first()
     if session is None:
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
@@ -71,9 +84,15 @@ async def session_events_ws(
         {
             "type": "session.connected",
             "session_id": session_id,
+            "seq": 0,
             "payload": {"livekit_room": session.livekit_room, "status": session.status},
         }
     )
+
+    if last_seq > 0:
+        missed = await event_bus.get_events_since(session_id, last_seq)
+        for ev in missed:
+            await websocket.send_json(ev)
 
     async def _pump_events():
         async for ev in event_bus.subscribe(session_id):

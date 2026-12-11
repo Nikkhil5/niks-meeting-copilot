@@ -1,20 +1,41 @@
 """LiveKit access token issuance endpoint (/api/v1/livekit/token)."""
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from typing import Optional
+
+from fastapi import APIRouter, Depends, Header, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.core.security import create_livekit_token
+from app.core.security import create_livekit_token, is_auth_required, verify_session_token
 from app.database.session import get_db
 from app.models.db_models import MeetingSession
 from app.schemas.transcript import LiveKitTokenRequest, LiveKitTokenResponse
 
 router = APIRouter()
 
+_STRICT_IDENTITIES = {
+    "microphone_audio": "mic",
+    "tab_audio": "tab",
+    "observer": "observer",
+}
+
 
 @router.post("/token", response_model=LiveKitTokenResponse)
-async def issue_livekit_token(body: LiveKitTokenRequest, db: Session = Depends(get_db)):
-    """Issue a short-lived LiveKit room token for an active meeting session."""
+async def issue_livekit_token(
+    body: LiveKitTokenRequest,
+    db: Session = Depends(get_db),
+    authorization: Optional[str] = Header(default=None),
+):
+    """Issue a short-lived LiveKit room token with strict identity (mic | tab | observer)."""
+    if authorization and authorization.lower().startswith("bearer "):
+        token_str = authorization.split(" ", 1)[1].strip()
+        try:
+            verify_session_token(token_str, expected_session_id=body.session_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc)) from exc
+    elif is_auth_required():
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing session token")
+
     settings = get_settings()
     session = db.query(MeetingSession).filter(MeetingSession.id == body.session_id).first()
     if session is None:
@@ -28,7 +49,7 @@ async def issue_livekit_token(body: LiveKitTokenRequest, db: Session = Depends(g
             detail="LiveKit server credentials are not configured",
         )
 
-    identity = body.identity or f"niks-{body.source_type}"
+    identity = _STRICT_IDENTITIES.get(body.source_type, "observer")
     can_publish = body.source_type != "observer"
     token = create_livekit_token(
         room_name=session.livekit_room,
