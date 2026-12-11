@@ -1,12 +1,14 @@
 {
   "manifest_version": 3,
   "name": "NIKS — AI Meeting Copilot",
-  "version": "1.0.0",
-  "description": "Always-on animated NIKS floating assistant on every webpage: hover or tap to listen to conversations and chat with AI.",
-  "permissions": ["storage", "activeTab"],
+  "version": "2.0.0",
+  "description": "Always-on animated NIKS floating assistant with Offscreen tabCapture, LiveKit WebRTC streaming, Sarvam Realtime STT, and Gemini 3.5 Flash Lite.",
+  "permissions": ["storage", "activeTab", "tabCapture", "offscreen"],
   "host_permissions": [
     "http://localhost:8000/*",
-    "http://127.0.0.1:8000/*"
+    "http://127.0.0.1:8000/*",
+    "ws://localhost:8000/*",
+    "ws://127.0.0.1:8000/*"
   ],
   "background": {
     "service_worker": "background.js"

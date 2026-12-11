@@ -3,7 +3,7 @@
   window.__NIKS_EXTENSION_LOADED__ = true;
 
   const HOST_ID = "niks-copilot-ext-root";
-  const CHUNK_MS = 10000; // 10s standalone webm chunks so each has a valid header
+  const CHUNK_MS = 2500; // 2.5s fast continuous chunks for rapid conversation response
 
   const host = document.createElement("div");
   host.id = HOST_ID;
@@ -444,12 +444,16 @@
 
   let isOpen = false;
   let isListening = false;
+  let isTabCaptureActive = false;
+  let activeSessionId = null;
+  let partialBubble = null;
   let mediaStream = null;
   let mediaRecorder = null;
   let chunkTimer = null;
   let fullTranscript = "";
   let isDragging = false;
   let wasDragged = false;
+  const streamingBubbles = new Map(); // response_id -> HTMLElement
 
   function addMessage(text, kind = "bot") {
     const div = document.createElement("div");
@@ -507,24 +511,24 @@
       }
 
       fullTranscript = fullTranscript ? `${fullTranscript}\n${heard}` : heard;
-      addMessage(`Heard: "${heard}"`, "heard");
+      addMessage(`[mic] ${heard}`, "heard");
 
-      setStatus("Thinking...", isListening);
-      const prompt =
-        `Live conversation mein abhi yeh bola gaya:\n"${heard}"\n\n` +
-        `Recent context:\n${fullTranscript.slice(-1500)}\n\n` +
-        `Iska short aur helpful response/insight do (aur agar koi question pucha gaya hai toh uska direct answer do).`;
-
-      const qaRes = await chrome.runtime.sendMessage({
-        type: "NIKS_ASK",
-        question: prompt,
-        maxContextChunks: 4,
-      });
-
-      if (qaRes && qaRes.ok && qaRes.data?.answer) {
-        addMessage(qaRes.data.answer, "bot");
-      } else if (qaRes?.error) {
-        addMessage(`AI Error: ${qaRes.error}`, "error");
+      // Automatically provide a fast AI response when meaningful speech is heard
+      const words = heard.split(/\s+/).filter(Boolean);
+      if (words.length >= 3 || heard.includes("?")) {
+        setStatus("Responding...", isListening);
+        const qaRes = await chrome.runtime.sendMessage({
+          type: "NIKS_ASK",
+          sessionId: activeSessionId,
+          question:
+            `Live conversation: "${heard}"\n` +
+            `Recent context: ${fullTranscript.slice(-1200)}\n` +
+            `Give a crisp, immediate talking-point or direct answer.`,
+          maxContextChunks: 4,
+        });
+        if (qaRes && qaRes.ok && qaRes.data?.answer) {
+          addMessage(qaRes.data.answer, "bot");
+        }
       }
     } catch (err) {
       addMessage(`Error: ${err.message || err}`, "error");
@@ -655,18 +659,93 @@
       ? `Meeting/Conversation context so far:\n${fullTranscript.slice(-2000)}\n\nUser question: ${q}`
       : q;
 
-    setStatus("Thinking...", isListening);
+    setStatus("Thinking...", isListening || isTabCaptureActive);
     const res = await chrome.runtime.sendMessage({
       type: "NIKS_ASK",
-      question: prompt,
+      sessionId: activeSessionId,
+      question: activeSessionId ? q : prompt,
       maxContextChunks: 5,
     });
-    setStatus(isListening ? "Listening..." : "Ready", isListening);
+    setStatus(isListening || isTabCaptureActive ? "Listening..." : "Ready", isListening || isTabCaptureActive);
 
     if (res && res.ok && res.data?.answer) {
       addMessage(res.data.answer, "bot");
     } else {
       addMessage(`Error: ${res?.error || "Backend se response nahi aaya"}`, "error");
+    }
+  });
+
+  // Receive live WebRTC / WebSocket session events from background.js
+  chrome.runtime.onMessage.addListener((message) => {
+    if (message.type === "NIKS_SESSION_STARTED") {
+      activeSessionId = message.sessionId;
+      isTabCaptureActive = true;
+      togglePanel(true);
+      setStatus(`Live (${message.mode || "webrtc"})`, true);
+      addMessage(`Session started (${message.mode || "webrtc"}). Tab audio live sun raha hoon.`, "bot");
+    } else if (message.type === "NIKS_SESSION_ENDED" || message.type === "NIKS_CAPTURE_ENDED") {
+      isTabCaptureActive = false;
+      activeSessionId = null;
+      if (partialBubble) {
+        partialBubble.remove();
+        partialBubble = null;
+      }
+      setStatus("Ready", isListening);
+      addMessage("Tab capture session ended.", "bot");
+    } else if (message.type === "NIKS_CAPTURE_WARNING" && message.warning) {
+      addMessage(message.warning, "error");
+    } else if (message.type === "NIKS_SESSION_EVENT" && message.event) {
+      const ev = message.event;
+      const p = ev.payload || {};
+      if (ev.type === "transcription.partial" && p.text) {
+        if (!partialBubble) {
+          partialBubble = document.createElement("div");
+          partialBubble.className = "niks-msg heard";
+          messagesEl.appendChild(partialBubble);
+        }
+        partialBubble.textContent = `[${p.source_type || "tab_audio"} …] ${p.text}`;
+        messagesEl.scrollTop = messagesEl.scrollHeight;
+      } else if (ev.type === "transcription.final" && p.text) {
+        if (partialBubble) {
+          partialBubble.remove();
+          partialBubble = null;
+        }
+        const label = p.source_type === "microphone_audio" ? "mic" : "tab_audio";
+        fullTranscript = fullTranscript ? `${fullTranscript}\n[${label}] ${p.text}` : `[${label}] ${p.text}`;
+        addMessage(`[${label}] ${p.text}`, "heard");
+      } else if (ev.type === "assistant.answer.started" && p.response_id) {
+        if (!streamingBubbles.has(p.response_id)) {
+          const el = document.createElement("div");
+          el.className = "niks-msg bot";
+          el.textContent = "…";
+          messagesEl.appendChild(el);
+          streamingBubbles.set(p.response_id, el);
+          messagesEl.scrollTop = messagesEl.scrollHeight;
+        }
+        setStatus("Answering…", isListening || isTabCaptureActive);
+      } else if (ev.type === "assistant.answer.delta" && p.response_id) {
+        const el = streamingBubbles.get(p.response_id);
+        if (el) {
+          if (el.textContent === "…") el.textContent = "";
+          el.textContent += p.text || "";
+          messagesEl.scrollTop = messagesEl.scrollHeight;
+        }
+      } else if (ev.type === "assistant.answer.completed" && p.response_id) {
+        const el = streamingBubbles.get(p.response_id);
+        if (el && p.text) el.textContent = p.text;
+        setStatus(isListening || isTabCaptureActive ? "Listening…" : "Ready", isListening || isTabCaptureActive);
+      } else if (ev.type === "assistant.answer.cancelled" && p.response_id) {
+        const el = streamingBubbles.get(p.response_id);
+        if (el) el.textContent += " [cancelled]";
+      } else if (ev.type === "question.candidate" && p.text) {
+        setStatus(`Candidate: ${p.text.slice(0, 28)}…`, true);
+      } else if (ev.type === "context.preparing") {
+        setStatus("Preparing RAG context…", true);
+      } else if (ev.type === "assistant.response" && p.answer) {
+        addMessage(p.answer, "bot");
+      } else if (ev.type === "session.error" && p.error) {
+        addMessage(`Session error: ${p.error}`, "error");
+      }
     }
   });
 

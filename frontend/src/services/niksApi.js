@@ -6,7 +6,7 @@ import { useCrossTab } from '../context/CrossTabContext';
 const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:8000';
 
 export const niksApi = {
-  // Check backend health
+  // Check backend health (boolean for legacy callers)
   checkHealth: async () => {
     try {
       const response = await fetch(`${API_BASE_URL}/health`);
@@ -15,6 +15,27 @@ export const niksApi = {
       console.error('Health check failed:', error);
       return false;
     }
+  },
+
+  // Detailed health check returning per-service states
+  getHealthDetails: async () => {
+    const response = await fetch(`${API_BASE_URL}/health`);
+    if (!response.ok) throw new Error('Health check failed');
+    return response.json();
+  },
+
+  // Get active meeting session if one exists
+  getActiveSession: async () => {
+    const response = await fetch(`${API_BASE_URL}/api/v1/sessions/active`);
+    if (!response.ok) return { active_session: null };
+    return response.json();
+  },
+
+  // Get persisted transcript segments for a session
+  getSessionTranscripts: async (sessionId) => {
+    const response = await fetch(`${API_BASE_URL}/api/v1/sessions/${sessionId}/transcripts`);
+    if (!response.ok) return { segments: [] };
+    return response.json();
   },
 
   // Upload audio file
@@ -90,6 +111,15 @@ export const niksApi = {
       throw new Error('Failed to process document');
     }
 
+    return response.json();
+  },
+
+  // List uploaded documents
+  listDocuments: async () => {
+    const response = await fetch(`${API_BASE_URL}/api/documents/`);
+    if (!response.ok) {
+      throw new Error('Failed to list documents');
+    }
     return response.json();
   },
 
@@ -171,30 +201,95 @@ export const niksApi = {
     return response.json();
   },
 
-  // Start meeting (placeholder for future WebSocket implementation)
-  startMeeting: async () => {
-    // For now, we'll simulate by updating local state
-    // In future, this would connect to WebSocket
-    return { success: true };
+  // Create backend v1 meeting session
+  createSession: async (title = 'Live Meeting Session', options = {}) => {
+    const response = await fetch(`${API_BASE_URL}/api/v1/sessions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title,
+        tab_audio_enabled: options.tabAudioEnabled ?? true,
+        mic_audio_enabled: options.micAudioEnabled ?? false
+      })
+    });
+    if (!response.ok) throw new Error('Failed to create meeting session');
+    return response.json();
   },
 
-  // Stop meeting (placeholder for future WebSocket implementation)
-  stopMeeting: async () => {
-    // For now, we'll simulate by updating local state
-    // In future, this would disconnect from WebSocket
+  // Pause backend v1 meeting session
+  pauseSession: async (sessionId) => {
+    const response = await fetch(`${API_BASE_URL}/api/v1/sessions/${sessionId}/pause`, {
+      method: 'POST'
+    });
+    if (!response.ok) throw new Error('Failed to pause meeting session');
+    return response.json();
+  },
+
+  // Resume backend v1 meeting session
+  resumeSession: async (sessionId) => {
+    const response = await fetch(`${API_BASE_URL}/api/v1/sessions/${sessionId}/resume`, {
+      method: 'POST'
+    });
+    if (!response.ok) throw new Error('Failed to resume meeting session');
+    return response.json();
+  },
+
+  // End backend v1 meeting session
+  endSession: async (sessionId) => {
+    const response = await fetch(`${API_BASE_URL}/api/v1/sessions/${sessionId}/end`, {
+      method: 'POST'
+    });
+    if (!response.ok) throw new Error('Failed to end meeting session');
+    return response.json();
+  },
+
+  // Get LiveKit room token for v1 session
+  getLiveKitToken: async (sessionId, sourceType = 'observer') => {
+    const response = await fetch(`${API_BASE_URL}/api/v1/livekit/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ session_id: sessionId, source_type: sourceType })
+    });
+    if (!response.ok) throw new Error('Failed to get LiveKit token');
+    return response.json();
+  },
+
+  // Meeting-aware Q&A (v1)
+  askMeetingQuestion: async (sessionId, question, maxContextChunks = 5) => {
+    const response = await fetch(`${API_BASE_URL}/api/v1/qa/ask`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        session_id: sessionId,
+        question,
+        max_context_chunks: maxContextChunks,
+        include_meeting_context: true
+      })
+    });
+    if (!response.ok) throw new Error('Failed to get meeting-aware answer');
+    return response.json();
+  },
+
+  // Start meeting
+  startMeeting: async (title = 'Live Meeting Session') => {
+    return niksApi.createSession(title);
+  },
+
+  // Stop meeting
+  stopMeeting: async (sessionId) => {
+    if (sessionId) return niksApi.endSession(sessionId);
     return { success: true };
   }
 };
 
 // Custom hooks for easy API access in components
 export const useNiksApi = () => {
-  const meetingSession = useMeetingSession();
-  const niks = useNiks();
-  const crossTab = useCrossTab();
+  useMeetingSession();
+  useNiks();
+  useCrossTab();
 
   return {
     ...niksApi,
-    // Add any context-specific API methods here
   };
 };
 

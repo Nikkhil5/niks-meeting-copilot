@@ -4,6 +4,8 @@ import json
 import logging
 import mimetypes
 import os
+import subprocess
+import tempfile
 import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -91,12 +93,15 @@ class SarvamSTTService:
             with httpx.Client(timeout=httpx.Timeout(120.0, connect=15.0)) as client:
                 response = client.post(self.API_URL, headers=headers, data=data, files=files)
 
-        if response.status_code >= 400:
+        if response.status_code == 400 and "30 seconds" in response.text:
+            logger.info("Audio > 30s; splitting into 25s chunks for Sarvam REST STT")
+            payload = self._transcribe_long_audio(path, headers, data)
+        elif response.status_code >= 400:
             raise RuntimeError(
                 f"Sarvam STT request failed ({response.status_code}): {response.text}"
             )
-
-        payload = response.json()
+        else:
+            payload = response.json()
         text = (payload.get("transcript") or "").strip()
         duration = self._get_audio_duration(file_path)
 
@@ -123,6 +128,39 @@ class SarvamSTTService:
         self._save_transcript(transcript_id, result)
         logger.info("Sarvam transcription completed. ID=%s", transcript_id)
         return result
+
+    def _transcribe_long_audio(
+        self, path: Path, headers: Dict[str, str], data: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        """Split >30s audio into 25s WAV chunks via ffmpeg and transcribe sequentially."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pattern = str(Path(tmpdir) / "chunk_%03d.wav")
+            cmd = [
+                "ffmpeg", "-y", "-i", str(path),
+                "-f", "segment", "-segment_time", "25",
+                "-ac", "1", "-ar", "16000", pattern,
+            ]
+            proc = subprocess.run(cmd, capture_output=True, text=True)
+            if proc.returncode != 0:
+                raise RuntimeError(f"Audio > 30s and ffmpeg chunking failed: {proc.stderr[:200]}")
+
+            chunks = sorted(Path(tmpdir).glob("chunk_*.wav"))
+            texts: List[str] = []
+            last_lang = None
+            for chunk_path in chunks:
+                with open(chunk_path, "rb") as cf:
+                    files = {"file": (chunk_path.name, cf, "audio/wav")}
+                    with httpx.Client(timeout=httpx.Timeout(120.0, connect=15.0)) as client:
+                        res = client.post(self.API_URL, headers=headers, data=data, files=files)
+                if res.status_code >= 400:
+                    raise RuntimeError(f"Sarvam STT chunk failed ({res.status_code}): {res.text}")
+                p = res.json()
+                t = (p.get("transcript") or "").strip()
+                if t:
+                    texts.append(t)
+                last_lang = p.get("language_code") or last_lang
+
+            return {"transcript": " ".join(texts), "language_code": last_lang}
 
     def _extract_words(self, payload: Dict[str, Any]) -> List[Dict[str, Any]]:
         """Normalize word timestamps from Sarvam response if present."""

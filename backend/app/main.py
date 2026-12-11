@@ -7,6 +7,8 @@ from app.api.documents import router as documents_router
 from app.api.transcription import router as transcription_router
 from app.api.qa import router as qa_router
 from app.api.summary import router as summary_router
+from app.api.v1.router import v1_router
+from app.database.session import init_db
 from app.utils.logging import setup_logging, generate_correlation_id
 
 app = FastAPI(
@@ -19,16 +21,18 @@ app = FastAPI(
 setup_logging()
 logger = logging.getLogger("app.main")
 
-# Configure CORS. Origins are configurable via the CORS_ALLOW_ORIGINS env var
-# (comma-separated). Defaults to "*" for local development; set explicit
-# origins in production to lock down cross-origin access.
-_cors_origins_env = os.getenv("CORS_ALLOW_ORIGINS", "*").strip()
+# Restrict CORS to local React frontend and Chrome Extension origins by default
+_cors_origins_env = os.getenv(
+    "CORS_ALLOW_ORIGINS",
+    "http://localhost:3000,http://127.0.0.1:3000",
+).strip()
 _cors_origins = ["*"] if _cors_origins_env == "*" else [
     origin.strip() for origin in _cors_origins_env.split(",") if origin.strip()
 ]
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_cors_origins,
+    allow_origin_regex=r"^chrome-extension://.*$",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -102,16 +106,18 @@ async def log_requests(request: Request, call_next):
         )
         raise
 
-# Include routers
+# Include routers (legacy + versioned v1)
 app.include_router(documents_router, prefix="/api/documents", tags=["documents"])
 app.include_router(transcription_router, prefix="/api/transcription", tags=["transcription"])
 app.include_router(qa_router, prefix="/api/qa", tags=["qa"])
 app.include_router(summary_router, prefix="/api/summary", tags=["summary"])
+app.include_router(v1_router)
 
 
 @app.on_event("startup")
 async def startup_event():
     """Log application startup and initialize services."""
+    init_db()
     logger.info(
         "Application startup initiated",
         extra={
@@ -294,22 +300,38 @@ async def health_check(request: Request):
     }
 
     try:
+        from app.core.config import get_settings
         from app.services.llm_gateway import llm_gateway
         from app.services.vector_store import vector_store
 
-        # Check LLM Gateway
+        settings = get_settings()
+
+        # Check LLM Gateway (Gemini 3.5 Flash Lite)
         try:
-            # Simple connectivity test
+            gemini_status = "ready" if settings.GEMINI_API_KEY else "not_configured"
             health_status["services"]["llm_gateway"] = {
-                "status": "healthy",
-                "model": llm_gateway.model
+                "status": "healthy" if settings.GEMINI_API_KEY else "not_configured",
+                "state": gemini_status,
+                "model": llm_gateway.model,
             }
         except Exception as e:
             health_status["services"]["llm_gateway"] = {
                 "status": "unhealthy",
-                "error": str(e)
+                "state": "error",
+                "error": str(e),
             }
             health_status["status"] = "degraded"
+
+        # LiveKit & Sarvam configuration state
+        lk_ready = bool(settings.LIVEKIT_URL and settings.LIVEKIT_API_KEY and settings.LIVEKIT_API_SECRET)
+        health_status["services"]["livekit"] = {
+            "state": "configured" if lk_ready else "not_configured",
+            "url": settings.LIVEKIT_URL if lk_ready else "",
+        }
+        health_status["services"]["sarvam"] = {
+            "state": "configured" if settings.SARVAM_API_KEY else "not_configured",
+            "model": settings.SARVAM_STT_MODEL,
+        }
 
         # Check Vector Store
         try:

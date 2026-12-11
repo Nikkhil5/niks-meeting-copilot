@@ -2,36 +2,38 @@ import React, { useState, useEffect } from 'react';
 import './App.css';
 import NiksCompanion from './components/NiksCompanion';
 import HomeUpload from './components/HomeUpload';
+import MeetingWorkspace from './components/workspace/MeetingWorkspace';
 import { useNiks } from './context/NiksContext';
 
 function App() {
   const [isInitialized, setIsInitialized] = useState(false);
+  const [workspaceOpen, setWorkspaceOpen] = useState(() => {
+    try {
+      return new URLSearchParams(window.location.search).has('session_id');
+    } catch {
+      return false;
+    }
+  });
   const { updateNiksState } = useNiks();
 
   // Initialize app
   useEffect(() => {
-    // Initialize cross-tab communication
-    // This would typically be done in a root layout or index.js
     setIsInitialized(true);
   }, []);
 
   const handleLaunch = () => {
-    // Called when the user clicks "Launch NIKS" in HomeUpload.
-    // Activate the companion so the avatar becomes visible, position it in the
-    // bottom-right corner, and keep the HUD closed (user clicks avatar to open).
-    console.log('[LAUNCH] App.handleLaunch fired');
+    // Open the 3-column Meeting Workspace immediately AND activate the NIKS avatar
+    setWorkspaceOpen(true);
 
     updateNiksState({
       isActivated: true, // <-- makes the NIKS avatar render/visible
-      isOpen: false,     // HUD starts closed
+      isOpen: false,     // HUD starts closed (user clicks avatar to open)
       position: {
         x: Math.max(0, window.innerWidth - 80), // bottom-right corner with margin
         y: Math.max(0, window.innerHeight - 80)
       },
       lastInteraction: Date.now()
     });
-
-    console.log('[LAUNCH] NIKS activated');
   };
 
   if (!isInitialized) {
@@ -54,10 +56,16 @@ function App() {
         Skip to main content
       </a>
 
-      {/* Main application content - Home Screen */}
-      <div className="main-content" id="main-content">
-        <HomeUpload onLaunch={handleLaunch} />
-      </div>
+      {/* Main application content - Home Screen or 3-column Meeting Workspace */}
+      {workspaceOpen ? (
+        <main id="main-content">
+          <MeetingWorkspace onBackToUpload={() => setWorkspaceOpen(false)} />
+        </main>
+      ) : (
+        <div className="main-content" id="main-content">
+          <HomeUpload onLaunch={handleLaunch} />
+        </div>
+      )}
 
       {/* NIKS AI Companion - Floats above all content */}
       <NiksCompanion />

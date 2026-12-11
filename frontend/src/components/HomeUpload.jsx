@@ -1,25 +1,51 @@
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { niksApi } from '../services/niksApi';
 
 export default function HomeUpload({ onLaunch }) {
   const [status, setStatus] = useState('idle'); // idle, file_selected, uploading, processing, completed, error
   const [file, setFile] = useState(null);
-  const [taskId, setTaskId] = useState(null);
+  const [, setTaskId] = useState(null);
   const [progress, setProgress] = useState(0);
   const [stage, setStage] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState(null);
-  const [pollInterval, setPollInterval] = useState(null);
+  const pollRef = useRef(null);
   const [isDraggingOver, setIsDraggingOver] = useState(false);
+  const [showSetup, setShowSetup] = useState(false);
+  const [roleCompany, setRoleCompany] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('niks_session_setup') || '{}').roleCompany || ''; } catch { return ''; }
+  });
+  const [jobDescription, setJobDescription] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('niks_session_setup') || '{}').jobDescription || ''; } catch { return ''; }
+  });
+  const [customInstructions, setCustomInstructions] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('niks_session_setup') || '{}').customInstructions || ''; } catch { return ''; }
+  });
+  const [autoAnswer, setAutoAnswer] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('niks_session_setup') || '{}');
+      return saved.autoAnswer !== undefined ? saved.autoAnswer : true;
+    } catch { return true; }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        'niks_session_setup',
+        JSON.stringify({ roleCompany, jobDescription, customInstructions, autoAnswer })
+      );
+    } catch {}
+  }, [roleCompany, jobDescription, customInstructions, autoAnswer]);
 
   // Clean up polling interval on unmount
   useEffect(() => {
     return () => {
-      if (pollInterval) {
-        clearInterval(pollInterval);
+      if (pollRef.current) {
+        clearInterval(pollRef.current);
+        pollRef.current = null;
       }
     };
-  }, [pollInterval]);
+  }, []);
 
   // Handle file selection via click or drag-and-drop
   const handleFileSelect = useCallback((e) => {
@@ -60,44 +86,37 @@ export default function HomeUpload({ onLaunch }) {
   }, [handleFileSelect]);
 
   const stopPolling = useCallback(() => {
-    if (pollInterval) {
-      clearInterval(pollInterval);
-      setPollInterval(null);
+    if (pollRef.current) {
+      clearInterval(pollRef.current);
+      pollRef.current = null;
     }
-  }, [pollInterval]);
+  }, []);
 
   const startPolling = useCallback((currentTaskId) => {
     if (!currentTaskId) return;
-    console.log('[POLL] currentTaskId:', currentTaskId);
-    const interval = setInterval(async () => {
+    stopPolling();
+    pollRef.current = setInterval(async () => {
       try {
-        const response = await niksApi.getDocumentProgress(currentTaskId);
-        console.log('[POLL] response:', response);
-        const taskData = response;
-        console.log('[POLL] progress:', taskData.progress);
+        const taskData = await niksApi.getDocumentProgress(currentTaskId);
         setProgress(taskData.progress || 0);
         setStage(taskData.stage || '');
         setMessage(taskData.message || '');
 
         if (taskData.status === 'completed') {
-          clearInterval(pollInterval);
-          setPollInterval(null);
+          stopPolling();
           setStatus('completed');
-        } else if (taskData.status === 'error') {
-          clearInterval(pollInterval);
-          setPollInterval(null);
+        } else if (taskData.status === 'error' || taskData.status === 'failed') {
+          stopPolling();
           setError(taskData.error || 'Processing failed');
           setStatus('error');
         }
       } catch (err) {
-        clearInterval(pollInterval);
-        setPollInterval(null);
+        stopPolling();
         setError('Failed to check progress');
         setStatus('error');
       }
-    }, 1000); // Poll every second
-    setPollInterval(interval);
-  }, []);
+    }, 1000);
+  }, [stopPolling]);
 
   const handleRemoveFile = useCallback(() => {
     setFile(null);
@@ -202,7 +221,62 @@ export default function HomeUpload({ onLaunch }) {
             </div>
           </div>
 
-          <div className="mt-6">
+          <div className="mt-4">
+            <button
+              type="button"
+              onClick={() => setShowSetup((v) => !v)}
+              className="w-full flex items-center justify-between px-4 py-2.5 rounded-lg border border-[#2C2824] bg-[#1E1B18] text-sm text-[#EDE8DF] hover:border-[#C88A3D]/60 transition-colors"
+            >
+              <span>Interview / Meeting Setup (Role, JD & Auto-Answer)</span>
+              <span className="text-xs text-[#C88A3D]">{showSetup ? 'Hide' : 'Configure'}</span>
+            </button>
+
+            {showSetup && (
+              <div className="mt-3 p-4 rounded-lg border border-[#2C2824] bg-[#1A1815] space-y-3 text-left">
+                <div>
+                  <label className="block text-xs text-[#A0A0A0] mb-1">Role & Company</label>
+                  <input
+                    type="text"
+                    value={roleCompany}
+                    onChange={(e) => setRoleCompany(e.target.value)}
+                    placeholder="e.g. Senior Backend Engineer @ Google"
+                    className="w-full px-3 py-2 rounded bg-[#141210] border border-[#2C2824] text-sm text-[#EDE8DF] focus:outline-none focus:border-[#C88A3D]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-[#A0A0A0] mb-1">Job Description / Meeting Agenda</label>
+                  <textarea
+                    rows={3}
+                    value={jobDescription}
+                    onChange={(e) => setJobDescription(e.target.value)}
+                    placeholder="Paste job description or meeting context..."
+                    className="w-full px-3 py-2 rounded bg-[#141210] border border-[#2C2824] text-sm text-[#EDE8DF] focus:outline-none focus:border-[#C88A3D]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-[#A0A0A0] mb-1">Custom Instructions</label>
+                  <input
+                    type="text"
+                    value={customInstructions}
+                    onChange={(e) => setCustomInstructions(e.target.value)}
+                    placeholder="e.g. Keep answers concise, STAR format, bullet points"
+                    className="w-full px-3 py-2 rounded bg-[#141210] border border-[#2C2824] text-sm text-[#EDE8DF] focus:outline-none focus:border-[#C88A3D]"
+                  />
+                </div>
+                <label className="flex items-center justify-between pt-1 cursor-pointer">
+                  <span className="text-xs text-[#EDE8DF]">Auto-Answer when question is detected</span>
+                  <input
+                    type="checkbox"
+                    checked={autoAnswer}
+                    onChange={(e) => setAutoAnswer(e.target.checked)}
+                    className="accent-[#C88A3D] h-4 w-4"
+                  />
+                </label>
+              </div>
+            )}
+          </div>
+
+          <div className="mt-4">
             <button
               onClick={handleLaunchNiks}
               className="w-full px-6 py-3 bg-[#C88A3D] text-[#161412] font-['Space_Grotesk'] font-semibold rounded-lg hover:bg-[#B07835] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B07835] disabled:opacity-50 disabled:cursor-not-allowed"
@@ -457,7 +531,62 @@ export default function HomeUpload({ onLaunch }) {
             </div>
           </div>
 
-          <div className="mt-6">
+          <div className="mt-4">
+            <button
+              type="button"
+              onClick={() => setShowSetup((v) => !v)}
+              className="w-full flex items-center justify-between px-4 py-2.5 rounded-lg border border-[#2C2824] bg-[#1E1B18] text-sm text-[#EDE8DF] hover:border-[#C88A3D]/60 transition-colors"
+            >
+              <span>Interview / Meeting Setup (Role, JD & Auto-Answer)</span>
+              <span className="text-xs text-[#C88A3D]">{showSetup ? 'Hide' : 'Configure'}</span>
+            </button>
+
+            {showSetup && (
+              <div className="mt-3 p-4 rounded-lg border border-[#2C2824] bg-[#1A1815] space-y-3 text-left">
+                <div>
+                  <label className="block text-xs text-[#A0A0A0] mb-1">Role & Company</label>
+                  <input
+                    type="text"
+                    value={roleCompany}
+                    onChange={(e) => setRoleCompany(e.target.value)}
+                    placeholder="e.g. Senior Backend Engineer @ Google"
+                    className="w-full px-3 py-2 rounded bg-[#141210] border border-[#2C2824] text-sm text-[#EDE8DF] focus:outline-none focus:border-[#C88A3D]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-[#A0A0A0] mb-1">Job Description / Meeting Agenda</label>
+                  <textarea
+                    rows={3}
+                    value={jobDescription}
+                    onChange={(e) => setJobDescription(e.target.value)}
+                    placeholder="Paste job description or meeting context..."
+                    className="w-full px-3 py-2 rounded bg-[#141210] border border-[#2C2824] text-sm text-[#EDE8DF] focus:outline-none focus:border-[#C88A3D]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-[#A0A0A0] mb-1">Custom Instructions</label>
+                  <input
+                    type="text"
+                    value={customInstructions}
+                    onChange={(e) => setCustomInstructions(e.target.value)}
+                    placeholder="e.g. Keep answers concise, STAR format, bullet points"
+                    className="w-full px-3 py-2 rounded bg-[#141210] border border-[#2C2824] text-sm text-[#EDE8DF] focus:outline-none focus:border-[#C88A3D]"
+                  />
+                </div>
+                <label className="flex items-center justify-between pt-1 cursor-pointer">
+                  <span className="text-xs text-[#EDE8DF]">Auto-Answer when question is detected</span>
+                  <input
+                    type="checkbox"
+                    checked={autoAnswer}
+                    onChange={(e) => setAutoAnswer(e.target.checked)}
+                    className="accent-[#C88A3D] h-4 w-4"
+                  />
+                </label>
+              </div>
+            )}
+          </div>
+
+          <div className="mt-4">
             <button
               onClick={handleLaunchNiks}
               className="w-full px-6 py-3 bg-[#C88A3D] text-[#161412] font-['Space_Grotesk'] font-semibold rounded-lg hover:bg-[#B07835] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B07835] disabled:opacity-50 disabled:cursor-not-allowed"

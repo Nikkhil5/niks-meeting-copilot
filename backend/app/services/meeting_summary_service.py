@@ -701,8 +701,8 @@ Transcript:
                 logger.debug(f"Discussion points count: {len(discussion_points)}")
                 logger.debug(f"Action items count: {len(action_items)}")
 
-                # Validate that the summary is not reasoning and that we have discussion points and action items
-                if self._is_reasoning_text(summary) or not discussion_points or not action_items:
+                # Validate that we have a non-empty, non-reasoning summary (empty lists are valid for short clips)
+                if not summary or self._is_reasoning_text(summary):
                     logger.warning(
                         f"LLM returned invalid meeting summary: reasoning text or missing fields",
                         extra={
@@ -1138,8 +1138,8 @@ Chunk-level action items:
                 logger.debug(f"Final parsed summary: {summary[:100]}")
                 logger.debug(f"Final discussion points count: {len(discussion_points)}")
                 logger.debug(f"Final action items count: {len(action_items)}")
-                # Validate that the summary is not reasoning and that we have discussion points and action items
-                if self._is_reasoning_text(summary) or not discussion_points or not action_items:
+                # Validate that we have a non-empty, non-reasoning summary (empty lists are valid for short clips)
+                if not summary or self._is_reasoning_text(summary):
                     logger.warning(
                         f"LLM returned invalid meeting summary via synthesis: reasoning text or missing fields",
                         extra={

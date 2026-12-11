@@ -6,34 +6,16 @@
   <style>
     body {
       margin: 0;
-      width: 280px;
+      width: 310px;
       padding: 14px;
       background: #161412;
       color: #EDE8DF;
       font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
     }
-    .header {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      margin-bottom: 12px;
-    }
-    .header img {
-      width: 34px;
-      height: 34px;
-      border-radius: 50%;
-      border: 1.5px solid #C88A3D;
-      object-fit: cover;
-    }
-    h1 {
-      margin: 0;
-      font-size: 15px;
-      font-weight: 700;
-    }
-    .sub {
-      font-size: 11px;
-      color: #A8A095;
-    }
+    .header { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+    .header img { width: 34px; height: 34px; border-radius: 50%; border: 1.5px solid #C88A3D; object-fit: cover; }
+    h1 { margin: 0; font-size: 15px; font-weight: 700; }
+    .sub { font-size: 11px; color: #A8A095; }
     .card {
       background: #1D1A17;
       border: 1px solid rgba(74, 85, 104, 0.5);
@@ -42,14 +24,12 @@
       margin-bottom: 10px;
       font-size: 12px;
     }
-    .row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
+    .row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+    .row:last-child { margin-bottom: 0; }
+    .btn-row { display: flex; gap: 8px; margin-bottom: 8px; }
     .btn {
       width: 100%;
-      padding: 8px 12px;
+      padding: 9px 12px;
       border-radius: 8px;
       border: none;
       background: #C88A3D;
@@ -59,15 +39,11 @@
       cursor: pointer;
     }
     .btn:hover { background: #D89B4E; }
-    .status-dot {
-      display: inline-block;
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: #4A5568;
-      margin-right: 6px;
-    }
+    .btn.stop { background: #8B3A2F; color: #EDE8DF; }
+    .btn.secondary { background: transparent; color: #EDE8DF; border: 1px solid #4A5568; }
+    .status-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #4A5568; margin-right: 6px; }
     .status-dot.ok { background: #C88A3D; }
+    .error { color: #E5988B; font-size: 11px; margin-top: 6px; display: none; }
   </style>
 </head>
 <body>
@@ -75,24 +51,42 @@
     <img src="assets/ironman.png" alt="NIKS" />
     <div>
       <h1>NIKS Copilot</h1>
-      <div class="sub">Always-on web assistant</div>
+      <div class="sub">WebRTC + Sarvam + Gemini 3.5</div>
     </div>
   </div>
 
   <div class="card">
     <div class="row">
-      <span><span class="status-dot" id="dot"></span><span id="backendStatus">Checking backend...</span></span>
+      <span><span class="status-dot" id="dot"></span>Backend</span>
+      <span id="backendStatus">Checking…</span>
+    </div>
+    <div class="row">
+      <span>Audio Capture</span>
+      <span id="captureStatus">Idle</span>
+    </div>
+    <div class="row">
+      <span>Duration</span>
+      <span id="durationText" style="font-variant-numeric: tabular-nums;">00:00</span>
     </div>
   </div>
 
   <div class="card">
     <label class="row" style="cursor: pointer;">
-      <span>Show floating bot on pages</span>
+      <span>Include Microphone</span>
+      <input type="checkbox" id="includeMic" />
+    </label>
+    <label class="row" style="cursor: pointer;">
+      <span>Show floating orb on pages</span>
       <input type="checkbox" id="toggleBot" checked />
     </label>
   </div>
 
-  <button type="button" class="btn" id="openDashboard">Open NIKS Web App</button>
+  <div class="btn-row">
+    <button type="button" class="btn" id="primaryBtn">Start Tab Capture</button>
+    <button type="button" class="btn stop" id="stopBtn" style="display: none;">Stop</button>
+  </div>
+  <button type="button" class="btn secondary" id="openWorkspace">Open Meeting Workspace</button>
+  <div class="error" id="errorBox"></div>
 
   <script src="popup.js"></script>
 </body>

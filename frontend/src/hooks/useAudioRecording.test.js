@@ -48,10 +48,19 @@ describe('useAudioRecording - Complete Recording Flow', () => {
 
     // Mock MediaRecorder with proper event handling
     mediaRecorderMock = {
-      start: jest.fn(),
-      stop: jest.fn(),
+      start: jest.fn(() => {
+        mediaRecorderMock.state = 'recording';
+      }),
+      stop: jest.fn(() => {
+        mediaRecorderMock.state = 'inactive';
+        queueMicrotask(() => {
+          if (mediaRecorderMock.onstop) {
+            mediaRecorderMock.onstop(new Event('stop'));
+          }
+        });
+      }),
       state: 'inactive',
-      onddataavailable: null,
+      ondataavailable: null,
       onstop: null,
       onerror: null,
       addEventListener: jest.fn((event, callback) => {
@@ -60,15 +69,15 @@ describe('useAudioRecording - Complete Recording Flow', () => {
         } else if (event === 'error') {
           mediaRecorderMock.onerror = callback;
         } else if (event === 'dataavailable') {
-          mediaRecorderMock.onddataavailable = callback;
+          mediaRecorderMock.ondataavailable = callback;
         }
       }),
       removeEventListener: jest.fn(),
       dispatchEvent: jest.fn((event) => {
         if (event.type === 'stop' && mediaRecorderMock.onstop) {
           mediaRecorderMock.onstop(event);
-        } else if (event.type === 'dataavailable' && mediaRecorderMock.onddataavailable) {
-          mediaRecorderMock.onddataavailable(event);
+        } else if (event.type === 'dataavailable' && mediaRecorderMock.ondataavailable) {
+          mediaRecorderMock.ondataavailable(event);
         } else if (event.type === 'error' && mediaRecorderMock.onerror) {
           mediaRecorderMock.onerror(event);
         }
@@ -80,7 +89,7 @@ describe('useAudioRecording - Complete Recording Flow', () => {
     global.MediaRecorder = jest.fn().mockImplementation(() => {
       // Reset state for each new instance
       mediaRecorderMock.state = 'inactive';
-      mediaRecorderMock.onddataavailable = null;
+      mediaRecorderMock.ondataavailable = null;
       mediaRecorderMock.onstop = null;
       mediaRecorderMock.onerror = null;
       return mediaRecorderMock;
@@ -127,17 +136,17 @@ describe('useAudioRecording - Complete Recording Flow', () => {
     const audioChunk2 = new Blob([new Uint8Array([6, 7, 8, 9, 10])], { type: 'audio/webm' });
 
     // Call ondataavailable handler with first chunk
-    if (mediaRecorderMock.onddataavailable) {
+    if (mediaRecorderMock.ondataavailable) {
       const event1 = new Event('dataavailable');
       event1.data = audioChunk1;
-      mediaRecorderMock.onddataavailable(event1);
+      mediaRecorderMock.ondataavailable(event1);
     }
 
     // Call ondataavailable handler with second chunk
-    if (mediaRecorderMock.onddataavailable) {
+    if (mediaRecorderMock.ondataavailable) {
       const event2 = new Event('dataavailable');
       event2.data = audioChunk2;
-      mediaRecorderMock.onddataavailable(event2);
+      mediaRecorderMock.ondataavailable(event2);
     }
 
     // === STOP RECORDING ===
@@ -148,12 +157,6 @@ describe('useAudioRecording - Complete Recording Flow', () => {
 
     // Verify MediaRecorder.stop was called
     expect(mediaRecorderMock.stop).toHaveBeenCalled();
-
-    // Simulate the stop event being fired
-    if (mediaRecorderMock.onstop) {
-      const stopEvent = new Event('stop');
-      mediaRecorderMock.onstop(stopEvent);
-    }
 
     // Note: The actual blob verification happens in the stopRecording promise resolution
     // We'll verify the blob properties after the promise resolves above
@@ -213,22 +216,16 @@ describe('useAudioRecording - Complete Recording Flow', () => {
     mediaRecorderMock.state = 'recording';
 
     // Add some audio chunks
-    if (mediaRecorderMock.onddataavailable) {
+    if (mediaRecorderMock.ondataavailable) {
       const event1 = new Event('dataavailable');
       event1.data = new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/webm' });
-      mediaRecorderMock.onddataavailable(event1);
+      mediaRecorderMock.ondataavailable(event1);
     }
 
     let firstBlob;
     await act(async () => {
       firstBlob = await result.current.stopRecording();
     });
-
-    // Simulate stop event
-    if (mediaRecorderMock.onstop) {
-      const stopEvent = new Event('stop');
-      mediaRecorderMock.onstop(stopEvent);
-    }
 
     // Verify first blob was created
     expect(firstBlob).not.toBeNull();
@@ -243,22 +240,16 @@ describe('useAudioRecording - Complete Recording Flow', () => {
     mediaRecorderMock.state = 'recording';
 
     // Add different audio chunks
-    if (mediaRecorderMock.onddataavailable) {
+    if (mediaRecorderMock.ondataavailable) {
       const event2 = new Event('dataavailable');
       event2.data = new Blob([new Uint8Array([4, 5, 6])], { type: 'audio/webm' });
-      mediaRecorderMock.onddataavailable(event2);
+      mediaRecorderMock.ondataavailable(event2);
     }
 
     let secondBlob;
     await act(async () => {
       secondBlob = await result.current.stopRecording();
     });
-
-    // Simulate stop event
-    if (mediaRecorderMock.onstop) {
-      const stopEvent = new Event('stop');
-      mediaRecorderMock.onstop(stopEvent);
-    }
 
     // Verify second blob was created
     expect(secondBlob).not.toBeNull();

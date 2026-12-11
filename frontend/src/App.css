@@ -1,9 +1,8 @@
 .App {
   text-align: center;
   min-height: 100vh;
-  background: linear-gradient(to bottom, #0f172a, #1e293b);
-  color: #f8fafc;
-  padding: 20px;
+  background: linear-gradient(to bottom, #111628, #1b2236);
+  color: #f2efe8;
 }
 
 .main-content {

@@ -1,6 +1,7 @@
+import json
 import os
 import time
-from typing import Dict, Any, Optional
+from typing import AsyncIterator, Dict, Any, Optional
 from dotenv import load_dotenv, find_dotenv
 import logging
 
@@ -448,6 +449,61 @@ If the context doesn't contain enough information to answer the question, state 
                 exc_info=True
             )
             raise LLMDGatewayError(f"LLM gateway error: {str(e)}")
+
+    async def generate_completion_stream(
+        self,
+        prompt: str,
+        max_tokens: int = 500,
+        temperature: float = 0.3,
+        system_prompt: Optional[str] = None,
+        timeout_seconds: float = 45.0,
+    ) -> AsyncIterator[str]:
+        """Stream answer tokens incrementally from the locked Gemini 3.5 Flash Lite model."""
+        import httpx
+
+        messages = []
+        if system_prompt:
+            messages.append({"role": "system", "content": system_prompt})
+        messages.append({"role": "user", "content": prompt})
+
+        payload = {
+            "model": self.model,
+            "messages": messages,
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+            "stream": True,
+        }
+        headers = self._prepare_headers()
+
+        async with httpx.AsyncClient(
+            base_url=self.base_url,
+            timeout=httpx.Timeout(timeout_seconds, connect=10.0),
+        ) as client:
+            async with client.stream("POST", "/chat/completions", json=payload, headers=headers) as response:
+                if response.status_code != 200:
+                    body = await response.aread()
+                    raise LLMDGatewayError(
+                        f"LLM streaming failed ({response.status_code}): {body.decode('utf-8', errors='replace')}"
+                    )
+
+                async for line in response.aiter_lines():
+                    if not line or not line.startswith("data:"):
+                        continue
+                    data_str = line[5:].strip()
+                    if data_str == "[DONE]":
+                        break
+                    try:
+                        chunk = json.loads(data_str)
+                    except json.JSONDecodeError:
+                        continue
+                    choices = chunk.get("choices") or []
+                    if not choices:
+                        continue
+                    delta = choices[0].get("delta") or {}
+                    token = delta.get("content")
+                    if token:
+                        yield token
+
 
 # Create a singleton instance for use throughout the application
 llm_gateway = LLMGateway()

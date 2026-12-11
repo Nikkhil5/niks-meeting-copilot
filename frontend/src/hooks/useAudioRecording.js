@@ -1,11 +1,76 @@
-import { useState, useEffect, useRef } from 'react';
-import { niksApi } from '../services/niksApi';
+import { useState, useEffect, useRef, useCallback } from 'react';
 
-// Audio recording hook for capturing microphone input
+// Audio recording hook for capturing microphone input + real-time RMS audio level
 export const useAudioRecording = () => {
   const [mediaRecorder, setMediaRecorder] = useState(null);
   const [isMicAvailable, setIsMicAvailable] = useState(true);
+  const [audioLevel, setAudioLevel] = useState(0);
   const audioChunksRef = useRef([]);
+  const audioCtxRef = useRef(null);
+  const analyserRef = useRef(null);
+  const sourceRef = useRef(null);
+  const rafRef = useRef(null);
+  const streamRef = useRef(null);
+
+  const stopAnalyser = useCallback(() => {
+    if (rafRef.current) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    if (sourceRef.current) {
+      try { sourceRef.current.disconnect(); } catch {}
+      sourceRef.current = null;
+    }
+    if (analyserRef.current) {
+      try { analyserRef.current.disconnect(); } catch {}
+      analyserRef.current = null;
+    }
+    if (audioCtxRef.current) {
+      try { audioCtxRef.current.close(); } catch {}
+      audioCtxRef.current = null;
+    }
+    setAudioLevel(0);
+  }, []);
+
+  const startAnalyser = useCallback((stream) => {
+    stopAnalyser();
+    const AudioCtx =
+      typeof window !== 'undefined'
+        ? window.AudioContext || window.webkitAudioContext
+        : null;
+    if (!AudioCtx || !stream) return;
+
+    try {
+      const ctx = new AudioCtx();
+      const source = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      source.connect(analyser);
+
+      audioCtxRef.current = ctx;
+      sourceRef.current = source;
+      analyserRef.current = analyser;
+
+      const dataArray = new Float32Array(analyser.fftSize);
+      const sampleLoop = () => {
+        if (!analyserRef.current) return;
+        if (typeof analyserRef.current.getFloatTimeDomainData === 'function') {
+          analyserRef.current.getFloatTimeDomainData(dataArray);
+          let sumSq = 0;
+          for (let i = 0; i < dataArray.length; i += 1) {
+            sumSq += dataArray[i] * dataArray[i];
+          }
+          const rms = Math.sqrt(sumSq / dataArray.length);
+          const normalized = Math.min(1, rms * 3.2);
+          setAudioLevel(normalized);
+        }
+        rafRef.current = requestAnimationFrame(sampleLoop);
+      };
+      rafRef.current = requestAnimationFrame(sampleLoop);
+    } catch {
+      // Gracefully degrade when Web Audio API is unavailable
+    }
+  }, [stopAnalyser]);
 
   // Start microphone recording
   const startRecording = async () => {
@@ -14,7 +79,10 @@ export const useAudioRecording = () => {
       console.log('[AUDIO] startRecording called');
 
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
       console.log('[AUDIO] Media stream obtained:', stream);
+
+      startAnalyser(stream);
 
       const recorder = new MediaRecorder(stream);
       setMediaRecorder(recorder);
@@ -51,6 +119,7 @@ export const useAudioRecording = () => {
         console.log('[AUDIO] MediaRecorder correctly reporting recording state');
       }
 
+      return stream;
     } catch (err) {
       console.error('Microphone access error:', err);
       setIsMicAvailable(false);
@@ -84,10 +153,20 @@ export const useAudioRecording = () => {
         mediaRecorder.addEventListener('error', handleError, { once: true });
 
         // Actually stop the recording
+        stopAnalyser();
         mediaRecorder.stop();
         setMediaRecorder(null);
+        if (streamRef.current) {
+          streamRef.current.getTracks().forEach((t) => t.stop());
+          streamRef.current = null;
+        }
         console.log('[AUDIO] MediaRecorder stop() called');
       } else {
+        stopAnalyser();
+        if (streamRef.current) {
+          streamRef.current.getTracks().forEach((t) => t.stop());
+          streamRef.current = null;
+        }
         console.log('[AUDIO] Not recording, resolving with null blob');
         // Not recording, resolve with null blob
         resolve(null);
@@ -98,15 +177,17 @@ export const useAudioRecording = () => {
   // Cleanup on unmount
   useEffect(() => {
     return () => {
+      stopAnalyser();
       if (mediaRecorder && mediaRecorder.state === 'recording') {
         mediaRecorder.stop();
       }
     };
-  }, [mediaRecorder]);
+  }, [mediaRecorder, stopAnalyser]);
 
   return {
     startRecording,
     stopRecording,
-    isMicAvailable
+    isMicAvailable,
+    audioLevel
   };
 };

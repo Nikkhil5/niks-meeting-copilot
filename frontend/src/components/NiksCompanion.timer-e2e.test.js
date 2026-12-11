@@ -210,12 +210,18 @@ describe('NiksCompanion - Recording Timer E2E Test', () => {
     // Timer should now show 00:03
     expect(timerValue).toHaveTextContent('00:03');
 
-    // Click Stop Recording - wrap in act to properly handle state updates
+    // Click Stop Recording - switch back to real timers so async state updates & waitFor resolve
+    jest.useRealTimers();
     await act(async () => {
       fireEvent.click(stopButton);
-
-      // Flush MediaRecorder events to simulate the async nature of real MediaRecorder
-      await flushMediaRecorderEvents();
+      if (mediaRecorderMock.ondataavailable) {
+        const fakeBlob = new Blob(['fake audio data'], { type: 'audio/webm' });
+        mediaRecorderMock.ondataavailable({ data: fakeBlob });
+      }
+      if (mediaRecorderMock.onstop) {
+        mediaRecorderMock.onstop(new Event('stop'));
+      }
+      mediaRecorderMock.state = 'inactive';
     });
 
     // Should show Start Recording button again
@@ -229,8 +235,5 @@ describe('NiksCompanion - Recording Timer E2E Test', () => {
 
     // Verify MediaRecorder was stopped
     expect(mediaRecorderMock.stop).toHaveBeenCalled();
-
-    // Clean up
-    jest.useRealTimers();
   });
 });

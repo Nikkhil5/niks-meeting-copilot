@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { Room, RoomEvent } from 'livekit-client';
 import { useNiks } from '../context/NiksContext';
-import { useMeetingSession } from '../context/MeetingSessionContext';
+import { useMeetingSession, useMeetingTimer } from '../context/MeetingSessionContext';
 import { useCrossTab } from '../context/CrossTabContext';
 import { niksApi } from '../services/niksApi';
 import { useAudioRecording } from '../hooks/useAudioRecording';
@@ -50,38 +51,6 @@ const ExpandIcon = ({ size = 16 }) => (
     <polyline points="6 9 12 15 18 9" />
   </Svg>
 );
-const CheckIcon = ({ size = 11 }) => (
-  <Svg width={size} height={size} strokeWidth="3">
-    <polyline points="20 6 9 17 4 12" />
-  </Svg>
-);
-const DocIcon = ({ size = 15 }) => (
-  <Svg width={size} height={size}>
-    <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2 2V9z" />
-    <polyline points="14 3 14 9 20 9" />
-    <line x1="8" y1="13" x2="16" y2="13" />
-    <line x1="8" y1="17" x2="13" y2="17" />
-  </Svg>
-);
-const ListIcon = ({ size = 15 }) => (
-  <Svg width={size} height={size}>
-    <line x1="9" y1="6" x2="20" y2="6" />
-    <line x1="9" y1="12" x2="20" y2="12" />
-    <line x1="9" y1="18" x2="20" y2="18" />
-    <circle cx="4.5" cy="6" r="1.2" fill="currentColor" stroke="none" />
-    <circle cx="4.5" cy="12" r="1.2" fill="currentColor" stroke="none" />
-    <circle cx="4.5" cy="18" r="1.2" fill="currentColor" stroke="none" />
-  </Svg>
-);
-const ChecklistIcon = ({ size = 15 }) => (
-  <Svg width={size} height={size}>
-    <polyline points="3 6 4.5 7.5 7 5" />
-    <polyline points="3 13 4.5 14.5 7 12" />
-    <line x1="11" y1="6" x2="20" y2="6" />
-    <line x1="11" y1="13" x2="20" y2="13" />
-    <line x1="11" y1="20" x2="20" y2="20" />
-  </Svg>
-);
 
 /* ---------- Status metadata ---------------------------------------------- */
 
@@ -108,64 +77,96 @@ const AVATAR_STATE = {
 const AVATAR_SIZE = 68;
 const MARGIN = 8;
 
-/* ---------- Presentational helpers --------------------------------------- */
-
-const EmptyState = ({ text }) => (
-  <div className="niks-empty">
-    <span className="niks-empty__spark" />
-    <span>{text}</span>
-  </div>
-);
-
-const SectionCard = ({ variant, icon, title, count, children }) => (
-  <section className="niks-section">
-    <div className="niks-section__head">
-      <span className={`niks-section__icon niks-section__icon--${variant}`}>{icon}</span>
-      <span className="niks-section__title">{title}</span>
-      {typeof count === 'number' && count > 0 && (
-        <span className="niks-section__count">{count}</span>
-      )}
-    </div>
-    <div className="niks-section__body">{children}</div>
-  </section>
-);
-
 /* ---------- Component ----------------------------------------------------- */
 
 export default function NiksCompanion() {
   const { isActivated, isOpen, position, isDragging, updateNiksState } = useNiks();
+  const recordingElapsedTime = useMeetingTimer();
   const {
     isMeetingActive,
     isRecording,
     isTranscribing,
     isGeneratingSummary,
-    recordingStartTime,
-    recordingElapsedTime,
-    latestTranscript,
-    transcriptId,
-    summary,
-    discussionPoints,
-    actionItems,
+    partialTranscript,
+    candidateQuestion,
+    confirmedQuestion,
+    contextStatus,
+    streamingResponses,
     niksStatus,
+    meetingId,
     updateMeetingState,
-    resetMeetingState,
     startRecording,
     stopRecording,
     setTranscriptionComplete,
-    setSummaryComplete,
-    setIdle
+    setSummaryComplete
   } = useMeetingSession();
   const { subscribe, publish } = useCrossTab();
 
   const [isMinimized, setIsMinimized] = useState(false);
   const [imgError, setImgError] = useState(false);
-  const [userHasExplicitlyStartedRecording, setUserHasExplicitlyStartedRecording] = useState(false);
+
+  // Canonical LiveKit WebRTC microphone publishing while recording
+  const livekitRoomRef = useRef(null);
+  useEffect(() => {
+    if (process.env.NODE_ENV === 'test' || !isRecording || !meetingId) {
+      return;
+    }
+    if (livekitRoomRef.current) {
+      return;
+    }
+
+    let cancelled = false;
+    const room = new Room({ adaptiveStream: true, dynacast: true });
+    livekitRoomRef.current = room;
+
+    room.on(RoomEvent.Disconnected, () => {
+      if (!cancelled) {
+        updateMeetingState({ micAudioActive: false });
+      }
+    });
+
+    (async () => {
+      try {
+        const tokenRes = await niksApi.getLiveKitToken(meetingId, `web-user-${meetingId.slice(0, 8)}`);
+        if (cancelled || !tokenRes?.token || !tokenRes?.livekit_url) {
+          throw new Error('Invalid LiveKit token response');
+        }
+
+        await room.connect(tokenRes.livekit_url, tokenRes.token);
+        if (cancelled) {
+          await room.disconnect();
+          return;
+        }
+        await room.localParticipant.setMicrophoneEnabled(true);
+        if (!cancelled) {
+          updateMeetingState({ micAudioActive: true, error: null });
+        }
+      } catch (err) {
+        const msg = err?.name === 'NotAllowedError'
+          ? 'Microphone permission denied. Please allow mic access.'
+          : (err?.message || 'LiveKit connection failed');
+        console.warn('[LIVEKIT] WebRTC mic publish failed:', msg);
+        if (!cancelled) {
+          updateMeetingState({ micAudioActive: false, error: msg });
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      livekitRoomRef.current = null;
+      updateMeetingState({ micAudioActive: false });
+      try {
+        room.localParticipant?.setMicrophoneEnabled(false).catch(() => {});
+        room.disconnect().catch(() => {});
+      } catch {}
+    };
+  }, [isRecording, meetingId, updateMeetingState]);
 
   // Audio recording hook
   const {
     startRecording: startAudioRecording,
-    stopRecording: stopAudioRecording,
-    isMicAvailable
+    stopRecording: stopAudioRecording
   } = useAudioRecording();
 
   const avatarRef = useRef(null);
@@ -194,9 +195,6 @@ export default function NiksCompanion() {
   useEffect(() => { updateMeetingRef.current = updateMeetingState; });
 
   const status = niksStatus || 'OFFLINE';
-  const online = status !== 'OFFLINE';
-  const points = Array.isArray(discussionPoints) ? discussionPoints : [];
-  const items = Array.isArray(actionItems) ? actionItems : [];
   const avatarSrc = `${process.env.PUBLIC_URL || ''}/ironman.png`;
 
   /* --- Backend health polling (real GET /health, no fabricated data) ------ */
@@ -213,7 +211,7 @@ export default function NiksCompanion() {
       const current = statusRef.current;
       if (!healthy) {
         if (current !== 'OFFLINE') updateMeetingRef.current({ niksStatus: 'OFFLINE' });
-      } else if (current === 'OFFLINE' && !isMeetingActive) {
+      } else if (current === 'OFFLINE' && !meetingActiveRef.current) {
         // Promote to idle state when backend comes online and no meeting active
         updateMeetingRef.current({ niksStatus: 'ONLINE' });
       }
@@ -316,6 +314,22 @@ export default function NiksCompanion() {
           isGeneratingSummary: true,
           niksStatus: 'GENERATING_SUMMARY'
         });
+
+        // Skip summary API when recording has no detected speech
+        if (!transcribeResponse?.text || !transcribeResponse.text.trim()) {
+          const emptySummary = {
+            summary: 'No speech detected in the recording. Please speak clearly and try again.',
+            discussion_points: [],
+            action_items: []
+          };
+          setSummaryComplete(emptySummary);
+          publish('MEETING_STATE_UPDATE', {
+            ...emptySummary,
+            isGeneratingSummary: false,
+            niksStatus: 'READY'
+          });
+          return;
+        }
 
         // Generate summary
         console.log("[DEBUG] About to call getSummaryFromTranscript with ID:", transcribeResponse.transcript_id);
@@ -644,6 +658,51 @@ export default function NiksCompanion() {
               )}
             </>
           </div>
+
+          {(partialTranscript || candidateQuestion || confirmedQuestion || (streamingResponses && streamingResponses.length > 0)) && (
+            <div className="niks-live-intel" data-testid="niks-live-intel" style={{ marginTop: 10, fontSize: 12 }}>
+              {partialTranscript && (
+                <div style={{ color: '#A8A095', marginBottom: 6 }}>
+                  Live: {partialTranscript}
+                </div>
+              )}
+              {candidateQuestion && (
+                <div style={{ color: '#C88A3D', marginBottom: 4 }}>
+                  Candidate question: {candidateQuestion} {contextStatus === 'preparing' ? '(preparing context…)' : ''}
+                </div>
+              )}
+              {confirmedQuestion && (
+                <div style={{ color: '#EDE8DF', fontWeight: 600, marginBottom: 6 }}>
+                  Q: {confirmedQuestion}
+                </div>
+              )}
+              {(streamingResponses || []).map((resp) => (
+                <div
+                  key={resp.response_id}
+                  data-testid={`streaming-answer-${resp.response_id}`}
+                  style={{
+                    background: '#1D1A17',
+                    border: '1px solid rgba(200, 138, 61, 0.4)',
+                    borderRadius: 8,
+                    padding: '8px 10px',
+                    marginBottom: 6,
+                    color: '#EDE8DF',
+                  }}
+                >
+                  <div style={{ fontSize: 11, color: '#C88A3D', marginBottom: 4 }}>
+                    {resp.status === 'streaming'
+                      ? 'Streaming answer…'
+                      : resp.status === 'cancelled'
+                      ? 'Cancelled'
+                      : resp.status === 'error'
+                      ? 'Error'
+                      : 'Answer completed'}
+                  </div>
+                  <div>{resp.text}</div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         <footer className="niks-hud__footer">
