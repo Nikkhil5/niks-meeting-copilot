@@ -13,41 +13,45 @@ export const useMeetingSession = () => {
   return context;
 };
 
+// One definition for both the first render and every reset, so the state shape
+// can never drift between the two.
+const INITIAL_STATE = {
+  sessionId: null,
+  meetingTitle: 'Live Meeting Session',
+  platform: 'Google Meet',
+  isMeetingActive: false,
+  isRecording: false,
+  isPaused: false,
+  isTranscribing: false,
+  isGeneratingSummary: false,
+  recordingStartTime: null,
+  latestTranscript: '',
+  partialTranscript: '',
+  partialSpeaker: '',
+  partialPitchHz: null,
+  transcriptSegments: [], // [{ id, speaker, source_type, text, timestamp, is_final, pitchHz }]
+  transcriptId: '',
+  summary: '',
+  discussionPoints: [],
+  actionItems: [],
+  notes: [],
+  recordingState: 'IDLE', // IDLE | STARTING | RECORDING | AUDIO_RECEIVED | TRANSCRIBING | PAUSED | STOPPED | ERROR
+  audioFramesReceived: 0,
+  livekitStatus: 'disconnected',
+  sarvamStatus: 'disconnected',
+  wsStatus: 'disconnected',
+  tabAudioActive: false,
+  micAudioActive: false,
+  candidateQuestion: '',
+  confirmedQuestion: '',
+  contextStatus: 'idle', // idle | preparing | ready
+  streamingResponses: [], // [{ response_id, question, text, status, latencyMs }]
+  niksStatus: 'OFFLINE', // OFFLINE, ONLINE/IDLE, RECORDING, TRANSCRIBING, GENERATING_SUMMARY, READY, ERROR
+};
+
 export const MeetingSessionProvider = ({ children }) => {
   const [recordingElapsedTime, setRecordingElapsedTime] = useState(0);
-  const [state, setState] = useState({
-    sessionId: null,
-    meetingTitle: 'Live Meeting Session',
-    platform: 'Google Meet',
-    isMeetingActive: false,
-    isRecording: false,
-    isPaused: false,
-    isTranscribing: false,
-    isGeneratingSummary: false,
-    recordingStartTime: null,
-    latestTranscript: '',
-    partialTranscript: '',
-    partialSpeaker: '',
-    partialPitchHz: null,
-    transcriptSegments: [], // [{ id, speaker, source_type, text, timestamp, is_final, pitchHz }]
-    transcriptId: '',
-    summary: '',
-    discussionPoints: [],
-    actionItems: [],
-    notes: [],
-    recordingState: 'IDLE', // IDLE | STARTING | RECORDING | AUDIO_RECEIVED | TRANSCRIBING | PAUSED | STOPPED | ERROR
-    audioFramesReceived: 0,
-    livekitStatus: 'disconnected',
-    sarvamStatus: 'disconnected',
-    wsStatus: 'disconnected',
-    tabAudioActive: false,
-    micAudioActive: false,
-    candidateQuestion: '',
-    confirmedQuestion: '',
-    contextStatus: 'idle', // idle | preparing | ready
-    streamingResponses: [], // [{ response_id, question, text, status, latencyMs }]
-    niksStatus: 'OFFLINE' // OFFLINE, ONLINE/IDLE, RECORDING, TRANSCRIBING, GENERATING_SUMMARY, READY, ERROR
-  });
+  const [state, setState] = useState(INITIAL_STATE);
 
   // Use ref for timer interval to avoid stale closure issues
   const timerRef = useRef(null);
@@ -355,33 +359,8 @@ export const MeetingSessionProvider = ({ children }) => {
     // Update refs immediately for timer consistency
     isRecordingRef.current = false;
     recordingStartTimeRef.current = null;
-    setState({
-      sessionId: null,
-      meetingTitle: 'Live Meeting Session',
-      platform: 'Google Meet',
-      isMeetingActive: false,
-      isRecording: false,
-      isPaused: false,
-      isTranscribing: false,
-      isGeneratingSummary: false,
-      recordingStartTime: null,
-      latestTranscript: '',
-      messages: [],
-      partialTranscript: '',
-      transcriptId: '',
-      summary: '',
-      discussionPoints: [],
-      actionItems: [],
-      livekitStatus: 'disconnected',
-      wsStatus: 'disconnected',
-      tabAudioActive: false,
-      micAudioActive: false,
-      candidateQuestion: '',
-      confirmedQuestion: '',
-      contextStatus: 'idle',
-      streamingResponses: [],
-      niksStatus: 'OFFLINE'
-    });
+    deltaBufferRef.current = {};
+    setState({ ...INITIAL_STATE });
   };
 
   // Start recording

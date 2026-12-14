@@ -580,20 +580,21 @@ export default function NiksCompanion({ isElectronPet = false }) {
   }, [isElectronPet]);
 
   // Follow the dashboard window state sent by the Electron main process.
+  // The first focus event fires before React mounts, so read the state once.
   useEffect(() => {
     if (!isElectronDashboard) return undefined;
+    let mounted = true;
+    window.niksDesktop?.getDashboardActive?.().then((active) => {
+      if (mounted) setIsDashboardActive(Boolean(active));
+    }).catch(() => {});
     const unsubscribe = window.niksDesktop?.onDashboardActive?.((active) =>
       setIsDashboardActive(Boolean(active))
     );
-    return typeof unsubscribe === 'function' ? unsubscribe : undefined;
+    return () => {
+      mounted = false;
+      if (typeof unsubscribe === 'function') unsubscribe();
+    };
   }, [isElectronDashboard]);
-
-  // Tell the main process whether this window's robot is on screen, so it can
-  // hide or show the desktop bot in the same step.
-  useEffect(() => {
-    if (!isElectronDashboard) return;
-    window.niksDesktop?.setDashboardRobotVisible(Boolean(isDashboardActive));
-  }, [isElectronDashboard, isDashboardActive]);
 
   if (isElectronPet) {
     const petState = (niksStatus || 'IDLE').toLowerCase();

@@ -37,21 +37,17 @@ let isQuitting = false;
 // Every other hide attempt is undone, so app switching can never remove it.
 let allowPetHide = false;
 
-// True while the dashboard shows its own robot. The desktop bot then stays
-// hidden, so the user never sees two robots at the same time.
+// True while the dashboard window is active and shows its own robot. The
+// desktop bot then stays hidden, so the user never sees two robots at once.
 let petSuppressed = false;
-let dashboardRobotVisible = false;
 
-function getFrontendUrl(query = '') {
+function getFrontendUrl() {
   const devUrl = process.env.ELECTRON_START_URL;
-  if (devUrl) {
-    return query ? `${devUrl}${query}` : devUrl;
-  }
+  if (devUrl) return devUrl;
   const prodIndex = app.isPackaged
     ? path.join(process.resourcesPath, 'app.asar', 'frontend-build', 'index.html')
     : path.join(__dirname, '..', 'frontend', 'build', 'index.html');
-  const fileUrl = `file://${prodIndex}`;
-  return query ? `${fileUrl}${query}` : fileUrl;
+  return `file://${prodIndex}`;
 }
 
 function getTrayIconPath() {
@@ -72,6 +68,26 @@ function getDisplayForPoint(x, y) {
   } catch {
     return screen.getPrimaryDisplay();
   }
+}
+
+// The dashboard is active while its window is open, not minimized and focused.
+// Only then does it show its own robot.
+function isDashboardActive() {
+  return Boolean(
+    mainWindow &&
+      !mainWindow.isDestroyed() &&
+      mainWindow.isVisible() &&
+      !mainWindow.isMinimized() &&
+      mainWindow.isFocused()
+  );
+}
+
+function clampWindowIntoView(win) {
+  if (!win || win.isDestroyed()) return;
+  const [x, y] = win.getPosition();
+  const [w, h] = win.getSize();
+  const next = clampPetPosition(x, y, w, h);
+  if (next.x !== x || next.y !== y) win.setPosition(next.x, next.y);
 }
 
 function getDefaultPetPosition() {
@@ -122,14 +138,7 @@ function ensurePetVisible({ raise = true } = {}) {
     return;
   }
   if (petWindow.isMinimized()) petWindow.restore();
-
-  const [x, y] = petWindow.getPosition();
-  const [w, h] = petWindow.getSize();
-  const clamped = clampPetPosition(x, y, w, h);
-  if (clamped.x !== x || clamped.y !== y) {
-    petWindow.setPosition(clamped.x, clamped.y);
-  }
-
+  clampWindowIntoView(petWindow);
   applyPetWindowLevels(petWindow);
 
   if (!petWindow.isVisible()) {
@@ -145,10 +154,7 @@ function ensurePetVisible({ raise = true } = {}) {
 }
 
 function createFloatingBotWindow() {
-  if (petWindow && !petWindow.isDestroyed()) {
-    ensurePetVisible();
-    return petWindow;
-  }
+  if (petWindow && !petWindow.isDestroyed()) return petWindow;
 
   const saved = store.get('petPosition');
   const initial = saved && typeof saved.x === 'number' && typeof saved.y === 'number'
@@ -227,35 +233,24 @@ function createFloatingBotWindow() {
   return petWindow;
 }
 
-// The dashboard is "active" when its window is visible, not minimized and
-// focused. While it is active it shows the in-dashboard robot, so the desktop
-// bot hides. In every other state the desktop bot floats above all apps.
+// The dashboard shows its own robot only while it is active, so the desktop
+// bot hides then. In every other state the desktop bot floats above all apps.
 function syncBotWithDashboard() {
-  if (!mainWindow || mainWindow.isDestroyed()) {
-    petSuppressed = false;
+  const active = isDashboardActive();
+  if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isLoading()) {
+    mainWindow.webContents.send('dashboard:active', active);
+  }
+
+  petSuppressed = active;
+  if (!petSuppressed) {
     if (!allowPetHide) ensurePetVisible();
     return;
   }
 
-  const active = mainWindow.isVisible() && !mainWindow.isMinimized() && mainWindow.isFocused();
-  if (!mainWindow.webContents.isLoading()) {
-    mainWindow.webContents.send('dashboard:active', active);
+  if (petWindow && !petWindow.isDestroyed() && petWindow.isVisible()) {
+    petWindow.hide();
+    updateTrayMenu();
   }
-
-  const showRobotInDashboard = active && dashboardRobotVisible;
-  if (showRobotInDashboard) {
-    if (petWindow && !petWindow.isDestroyed() && petWindow.isVisible()) {
-      petSuppressed = true;
-      petWindow.hide();
-      updateTrayMenu();
-    } else {
-      petSuppressed = true;
-    }
-    return;
-  }
-
-  petSuppressed = false;
-  if (!allowPetHide) ensurePetVisible();
 }
 
 function createOrFocusMainWindow() {
@@ -279,7 +274,7 @@ function createOrFocusMainWindow() {
     },
   });
 
-  mainWindow.loadURL(getFrontendUrl(''));
+  mainWindow.loadURL(getFrontendUrl());
 
   ['focus', 'blur', 'show', 'hide', 'minimize', 'restore'].forEach((eventName) => {
     mainWindow.on(eventName, () => syncBotWithDashboard());
@@ -314,21 +309,11 @@ function togglePetVisibility() {
   if (petWindow.isVisible()) {
     allowPetHide = true;
     petWindow.hide();
+  } else if (isDashboardActive()) {
+    // The dashboard already shows its robot here; focus it instead of drawing
+    // a second robot on top of it.
+    createOrFocusMainWindow();
   } else {
-    // The dashboard already shows its own robot in this state. Focus the
-    // dashboard instead of drawing a second robot on top of it.
-    const dashboardShowingRobot =
-      dashboardRobotVisible &&
-      mainWindow &&
-      !mainWindow.isDestroyed() &&
-      mainWindow.isVisible() &&
-      !mainWindow.isMinimized() &&
-      mainWindow.isFocused();
-    if (dashboardShowingRobot) {
-      createOrFocusMainWindow();
-      updateTrayMenu();
-      return;
-    }
     allowPetHide = false;
     petSuppressed = false;
     ensurePetVisible();
@@ -398,11 +383,9 @@ ipcMain.on('pet:open-main', () => {
   createOrFocusMainWindow();
 });
 
-// The dashboard tells us when its own robot is on screen.
-ipcMain.on('dashboard:robot-visible', (_event, visible) => {
-  dashboardRobotVisible = Boolean(visible);
-  syncBotWithDashboard();
-});
+// The dashboard asks for the current state when it mounts, because the focus
+// event has already fired by then.
+ipcMain.handle('dashboard:state', () => isDashboardActive());
 
 ipcMain.on('pet:move-by', (_event, { dx, dy }) => {
   if (!petWindow || petWindow.isDestroyed()) return;
@@ -429,13 +412,7 @@ app.whenReady().then(() => {
 
   // Display changes (unplug, resolution change, Dock move) must not push the
   // bot off-screen.
-  const reclampPet = () => {
-    if (!petWindow || petWindow.isDestroyed()) return;
-    const [x, y] = petWindow.getPosition();
-    const [w, h] = petWindow.getSize();
-    const next = clampPetPosition(x, y, w, h);
-    if (next.x !== x || next.y !== y) petWindow.setPosition(next.x, next.y);
-  };
+  const reclampPet = () => clampWindowIntoView(petWindow);
   screen.on('display-metrics-changed', reclampPet);
   screen.on('display-removed', reclampPet);
   screen.on('display-added', reclampPet);
@@ -459,9 +436,7 @@ app.on('will-quit', () => {
   globalShortcut.unregisterAll();
 });
 
-app.on('window-all-closed', () => {
-  // Keep tray + bot alive until the user quits from the tray menu.
-  if (isQuitting) {
-    app.quit();
-  }
-});
+// Subscribing to this event stops Electron's default quit when the last window
+// closes. The tray and the desktop bot keep the app alive until the user picks
+// Quit from the tray menu.
+app.on('window-all-closed', () => {});

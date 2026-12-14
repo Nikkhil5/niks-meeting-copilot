@@ -225,18 +225,28 @@ export default function MeetingWorkspace({ initialNav = 'live', autoStart = true
 
   const handleStop = useCallback(async () => {
     setActionError('');
-    const wasLiveKitConnected = Boolean(livekitRoomRef.current);
-    if (livekitRoomRef.current) {
-      try {
-        await livekitRoomRef.current.disconnect();
-      } catch {}
-      livekitRoomRef.current = null;
+    const room = livekitRoomRef.current;
+    const wasLiveKitConnected = Boolean(room);
+    livekitRoomRef.current = null;
+    micPubRef.current = null;
+
+    // Stop the timer and the live state before any network call. A slow or
+    // unreachable LiveKit server must never make the Stop button look dead.
+    stopRecording();
+    updateMeetingState({ micAudioActive: false, isMeetingActive: false });
+    const audioPromise = Promise.resolve()
+      .then(() => stopAudioRecording())
+      .catch(() => null);
+
+    if (room) {
+      Promise.resolve()
+        .then(() => room.disconnect())
+        .catch(() => {})
+        .finally(() => updateMeetingState({ livekitStatus: 'disconnected' }));
+    } else {
       updateMeetingState({ livekitStatus: 'disconnected' });
     }
 
-    const audioBlob = await stopAudioRecording();
-    stopRecording();
-    updateMeetingState({ micAudioActive: false, isMeetingActive: false });
     publish('MEETING_STATE_UPDATE', {
       isRecording: false,
       isTranscribing: !wasLiveKitConnected,
@@ -244,11 +254,7 @@ export default function MeetingWorkspace({ initialNav = 'live', autoStart = true
     });
 
     if (sessionId) {
-      try {
-        await niksApi.endSession(sessionId);
-      } catch {
-        // Ignore if session was local-only
-      }
+      niksApi.endSession(sessionId).catch(() => {});
     }
 
     // The session is over: close the event socket so the UI stops showing the
@@ -266,6 +272,7 @@ export default function MeetingWorkspace({ initialNav = 'live', autoStart = true
     }
 
     try {
+      const audioBlob = await audioPromise;
       if (!audioBlob) {
         updateMeetingState({ isTranscribing: false, niksStatus: 'READY' });
         return;

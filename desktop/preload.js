@@ -8,11 +8,10 @@ contextBridge.exposeInMainWorld('niksDesktop', {
   movePetBy: (dx, dy) => ipcRenderer.send('pet:move-by', { dx, dy }),
   savePetPosition: () => ipcRenderer.send('pet:save-position'),
   // The dashboard robot is only drawn while the dashboard window is active.
+  getDashboardActive: () => ipcRenderer.invoke('dashboard:state'),
   onDashboardActive: (callback) => {
     const listener = (_event, active) => callback(Boolean(active));
     ipcRenderer.on('dashboard:active', listener);
     return () => ipcRenderer.removeListener('dashboard:active', listener);
   },
-  setDashboardRobotVisible: (visible) =>
-    ipcRenderer.send('dashboard:robot-visible', Boolean(visible)),
 });

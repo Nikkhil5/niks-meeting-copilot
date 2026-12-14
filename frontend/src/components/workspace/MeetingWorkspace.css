@@ -68,6 +68,9 @@
 .niks-workspace {
   height: 100vh;
   display: grid;
+  /* Without this the single implicit column grows to the content width and
+     pushes the panels past the window on narrow screens. */
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto auto 1fr auto;
   gap: 12px;
   padding: 12px;
@@ -447,7 +450,8 @@
 
 @media (max-width: 980px) {
   .niks-ws-grid {
-    grid-template-columns: 1fr 1fr;
+    /* minmax(0, ...) stops long text from pushing a column past the window. */
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
   .niks-ws-grid aside[aria-label="Workspace navigation"] {
     display: none;
@@ -464,7 +468,7 @@
     gap: 8px;
   }
   .niks-ws-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .niks-hide-mobile {
     display: none !important;
