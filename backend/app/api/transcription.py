@@ -5,7 +5,7 @@ import shutil
 from pathlib import Path
 import logging
 
-from app.services.stt_service import stt_service
+from app.services.sarvam_stt_service import sarvam_stt_service
 
 logger = logging.getLogger(__name__)
 
@@ -70,7 +70,7 @@ async def transcribe_audio(
     language_detection: bool = True
 ):
     """
-    Upload and transcribe an audio file using NeMo with speaker diarization.
+    Upload and transcribe an audio file using Sarvam speech-to-text.
     """
     # Validate file type
     if not _is_allowed_file(file.filename):
@@ -93,7 +93,7 @@ async def transcribe_audio(
     try:
         # Perform transcription using active STT service
         logger.info(f"Starting transcription for {file.filename}")
-        result = stt_service.transcribe_audio_file(
+        result = sarvam_stt_service.transcribe_audio_file(
             file_path=str(file_path),
             speaker_labels=speaker_labels,
             language_detection=language_detection
@@ -131,7 +131,7 @@ async def get_transcript(transcript_id: str):
     Retrieve a previously transcribed transcript by ID.
     """
     try:
-        result = stt_service.get_transcript(transcript_id)
+        result = sarvam_stt_service.get_transcript(transcript_id)
         return JSONResponse(
             status_code=200,
             content=result

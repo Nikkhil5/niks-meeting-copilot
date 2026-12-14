@@ -1,7 +1,3 @@
-import { useMeetingSession } from '../context/MeetingSessionContext';
-import { useNiks } from '../context/NiksContext';
-import { useCrossTab } from '../context/CrossTabContext';
-
 // Base API URL
 const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:8000';
 
@@ -15,44 +11,6 @@ export const niksApi = {
       console.error('Health check failed:', error);
       return false;
     }
-  },
-
-  // Detailed health check returning per-service states
-  getHealthDetails: async () => {
-    const response = await fetch(`${API_BASE_URL}/health`);
-    if (!response.ok) throw new Error('Health check failed');
-    return response.json();
-  },
-
-  // Get active meeting session if one exists
-  getActiveSession: async () => {
-    const response = await fetch(`${API_BASE_URL}/api/v1/sessions/active`);
-    if (!response.ok) return { active_session: null };
-    return response.json();
-  },
-
-  // Get persisted transcript segments for a session
-  getSessionTranscripts: async (sessionId) => {
-    const response = await fetch(`${API_BASE_URL}/api/v1/sessions/${sessionId}/transcripts`);
-    if (!response.ok) return { segments: [] };
-    return response.json();
-  },
-
-  // Upload audio file
-  uploadAudio: async (file) => {
-    const formData = new FormData();
-    formData.append('file', file);
-
-    const response = await fetch(`${API_BASE_URL}/api/transcription/upload`, {
-      method: 'POST',
-      body: formData
-    });
-
-    if (!response.ok) {
-      throw new Error('Failed to upload audio');
-    }
-
-    return response.json();
   },
 
   // Transcribe audio file
@@ -72,23 +30,6 @@ export const niksApi = {
 
     if (!response.ok) {
       throw new Error('Failed to transcribe audio');
-    }
-
-    return response.json();
-  },
-
-  // Upload document
-  uploadDocument: async (file) => {
-    const formData = new FormData();
-    formData.append('file', file);
-
-    const response = await fetch(`${API_BASE_URL}/api/v1/documents/upload`, {
-      method: 'POST',
-      body: formData
-    });
-
-    if (!response.ok) {
-      throw new Error('Failed to upload document');
     }
 
     return response.json();
@@ -132,26 +73,6 @@ export const niksApi = {
     return response.json();
   },
 
-  // Ask question (Q&A)
-  askQuestion: async (question, context = {}) => {
-    const response = await fetch(`${API_BASE_URL}/api/qa/ask-question`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        question,
-        ...context
-      })
-    });
-
-    if (!response.ok) {
-      throw new Error('Failed to get answer');
-    }
-
-    return response.json();
-  },
-
   // Get meeting summary from transcript
   getSummaryFromTranscript: async (transcriptId) => {
     const response = await fetch(`${API_BASE_URL}/api/summary/generate-from-transcript/${transcriptId}`, {
@@ -160,42 +81,6 @@ export const niksApi = {
 
     if (!response.ok) {
       throw new Error('Failed to generate meeting summary');
-    }
-
-    return response.json();
-  },
-
-  // Get meeting summary from text
-  getSummaryFromText: async (transcriptText) => {
-    const response = await fetch(`${API_BASE_URL}/api/summary/generate-from-text`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        transcript_text: transcriptText
-      })
-    });
-
-    if (!response.ok) {
-      throw new Error('Failed to generate meeting summary from text');
-    }
-
-    return response.json();
-  },
-
-  // Process transcript for Q&A
-  processTranscriptForQA: async (transcriptId, options = {}) => {
-    const response = await fetch(`${API_BASE_URL}/api/qa/process-transcript/${transcriptId}`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify(options)
-    });
-
-    if (!response.ok) {
-      throw new Error('Failed to process transcript for Q&A');
     }
 
     return response.json();
@@ -256,18 +141,6 @@ export const niksApi = {
     return response.json();
   },
 
-  // Issue one-time pairing code for Chrome extension
-  createPairingCode: async (sessionId, sessionToken = null) => {
-    const headers = {};
-    if (sessionToken) headers.Authorization = `Bearer ${sessionToken}`;
-    const response = await fetch(`${API_BASE_URL}/api/v1/sessions/${sessionId}/pairing-code`, {
-      method: 'POST',
-      headers
-    });
-    if (!response.ok) throw new Error('Failed to issue pairing code');
-    return response.json();
-  },
-
   // Meeting-aware Q&A (v1)
   askMeetingQuestion: async (sessionId, question, maxContextChunks = 5) => {
     const response = await fetch(`${API_BASE_URL}/api/v1/qa/ask`, {
@@ -295,29 +168,7 @@ export const niksApi = {
     });
     if (!response.ok) throw new Error('Failed to save note');
     return response.json();
-  },
-
-  // Start meeting
-  startMeeting: async (title = 'Live Meeting Session') => {
-    return niksApi.createSession(title);
-  },
-
-  // Stop meeting
-  stopMeeting: async (sessionId) => {
-    if (sessionId) return niksApi.endSession(sessionId);
-    return { success: true };
   }
-};
-
-// Custom hooks for easy API access in components
-export const useNiksApi = () => {
-  useMeetingSession();
-  useNiks();
-  useCrossTab();
-
-  return {
-    ...niksApi,
-  };
 };
 
 export default niksApi;

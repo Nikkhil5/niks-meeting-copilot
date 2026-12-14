@@ -4,7 +4,7 @@ import logging
 import time
 import uuid
 
-from app.services.stt_service import stt_service
+from app.services.sarvam_stt_service import sarvam_stt_service
 from app.services.meeting_summary_service import meeting_summary_service
 
 logger = logging.getLogger(__name__)
@@ -12,12 +12,12 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 @router.post("/generate-from-transcript/{transcript_id}")
-async def generate_meeting_summary_from_transcript(request: Request, transcript_id: str = Path(..., description="The NeMo transcript ID to summarize")):
+async def generate_meeting_summary_from_transcript(request: Request, transcript_id: str = Path(..., description="The transcript ID to summarize")):
     """
     Generate a meeting summary, discussion points, and action items from a transcribed meeting.
 
     This endpoint:
-    1. Retrieves the transcript by ID from NeMo service (local transcription)
+    1. Retrieves the transcript by ID from the stored Sarvam transcript
     2. Uses the transcript text to generate a structured summary (summary, discussion points, action items)
     3. Returns the structured JSON response
     """
@@ -37,9 +37,9 @@ async def generate_meeting_summary_from_transcript(request: Request, transcript_
     )
 
     try:
-        # Retrieve the transcript from NeMo service
+        # Retrieve the stored transcript
         logger.debug(
-            f"Retrieving transcript from NeMo service",
+            f"Retrieving stored transcript",
             extra={
                 'correlation_id': correlation_id,
                 'extra_fields': {
@@ -51,11 +51,11 @@ async def generate_meeting_summary_from_transcript(request: Request, transcript_
         )
 
         transcript_start = time.time()
-        transcript_data = stt_service.get_transcript(transcript_id)
+        transcript_data = sarvam_stt_service.get_transcript(transcript_id)
         transcript_time = time.time() - transcript_start
 
         logger.debug(
-            f"Transcript retrieved from NeMo service",
+            f"Transcript retrieved successfully",
             extra={
                 'correlation_id': correlation_id,
                 'extra_fields': {
@@ -349,7 +349,6 @@ async def summary_health():
     """Health check for the summary service."""
     try:
         # Test that services are initialized
-        # No need to import NeMo service here as we're using the singleton instance
         # that was already imported at the top
 
         return JSONResponse(
@@ -358,7 +357,7 @@ async def summary_health():
                 "status": "healthy",
                 "service": "Meeting Summary",
                 "components": {
-                    "nemo_service": "available",  # local transcription service
+                    "sarvam_stt": "available",
                     "meeting_summary_service": "available"
                 }
             }

@@ -101,7 +101,7 @@ export default function MeetingWorkspace({ initialNav = 'live', autoStart = true
     fetchDocuments();
   }, [fetchDocuments]);
 
-  // Attach to an existing Chrome-Extension session if ?session_id= is in the URL,
+  // Attach to an existing session if ?session_id= is in the URL,
   // otherwise auto-start live mic transcription in real browsers (Zoom-style: meeting on = transcription on)
   useEffect(() => {
     let autoStartTimer = null;

@@ -21,7 +21,7 @@ app = FastAPI(
 setup_logging()
 logger = logging.getLogger("app.main")
 
-# Restrict CORS to local React frontend and Chrome Extension origins by default
+# Restrict CORS to the local React frontend origins by default
 _cors_origins_env = os.getenv(
     "CORS_ALLOW_ORIGINS",
     "http://localhost:3000,http://127.0.0.1:3000",
@@ -135,10 +135,7 @@ async def startup_event():
         # Import services here to avoid circular imports
         from app.services.llm_gateway import llm_gateway
         from app.services.vector_store import vector_store
-        from app.services.rag_service import rag_service
-        from app.services.qa_service import qa_service
-        from app.services.meeting_summary_service import meeting_summary_service
-        from app.services.stt_service import stt_service
+        from app.services.sarvam_stt_service import sarvam_stt_service
 
         # Log LLM Gateway status
         logger.info(
@@ -167,47 +164,14 @@ async def startup_event():
             }
         )
 
-        # Log RAG Service status
-        logger.info(
-            "RAG Service initialized",
-            extra={
-                'extra_fields': {
-                    'component': 'rag_service',
-                    'status': 'initialized'
-                }
-            }
-        )
-
-        # Log QA Service status
-        logger.info(
-            "QA Service initialized",
-            extra={
-                'extra_fields': {
-                    'component': 'qa_service',
-                    'status': 'initialized'
-                }
-            }
-        )
-
-        # Log Meeting Summary Service status
-        logger.info(
-            "Meeting Summary Service initialized",
-            extra={
-                'extra_fields': {
-                    'component': 'meeting_summary_service',
-                    'status': 'initialized'
-                }
-            }
-        )
-
         # Log STT Service status
         logger.info(
             "STT Service initialized",
             extra={
                 'extra_fields': {
                     'component': 'stt_service',
-                    'asr_model': stt_service.asr_model_name,
-                    'device': stt_service.device,
+                    'asr_model': sarvam_stt_service.asr_model_name,
+                    'device': sarvam_stt_service.device,
                     'status': 'initialized'
                 }
             }

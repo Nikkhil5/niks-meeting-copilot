@@ -145,7 +145,6 @@ class LLMGateway:
         Returns:
             Dictionary containing the LLM response
         """
-        correlation_id = None
         try:
             # Prepare messages
             messages = []
@@ -284,7 +283,6 @@ class LLMGateway:
         Returns:
             Dictionary containing the structured LLM response
         """
-        correlation_id = None
         try:
             system_prompt = """You are a helpful assistant that provides concise, accurate answers based only on the provided context. Do not include any additional text, explanation, or thinking process. If you cannot answer based on the context, say so."""
 

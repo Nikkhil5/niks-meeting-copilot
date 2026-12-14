@@ -82,27 +82,8 @@ def setup_logging(log_level: str = "INFO") -> None:
     )
 
 
-def get_logger(name: str) -> logging.Logger:
-    """Get a logger with the specified name."""
-    return logging.getLogger(name)
-
-
 def generate_correlation_id() -> str:
     """Generate a unique correlation ID for request tracing."""
     return str(uuid.uuid4())
 
 
-def log_with_correlation(logger: logging.Logger, level: str, message: str, correlation_id: str = None, **kwargs):
-    """Log a message with correlation ID and optional extra fields."""
-    if correlation_id is None:
-        correlation_id = generate_correlation_id()
-
-    extra = {
-        'correlation_id': correlation_id,
-        'extra_fields': kwargs
-    }
-
-    log_func = getattr(logger, level.lower())
-    log_func(message, extra=extra)
-
-    return correlation_id

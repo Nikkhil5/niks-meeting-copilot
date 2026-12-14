@@ -1,4 +1,4 @@
-"""Sarvam AI Speech-to-Text service matching the NeMoService transcript contract."""
+"""Sarvam AI Speech-to-Text service (file upload, chunking, transcript storage)."""
 
 import json
 import logging

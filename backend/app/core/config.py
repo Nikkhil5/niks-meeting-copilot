@@ -30,7 +30,6 @@ class Settings:
     SARVAM_STT_MODEL: str = os.getenv("SARVAM_STT_MODEL", "saaras:v4")
     SARVAM_STT_MODE: str = os.getenv("SARVAM_STT_MODE", "transcribe")
     SARVAM_WS_URL: str = os.getenv("SARVAM_WS_URL", "wss://api.sarvam.ai/speech-to-text-realtime/ws")
-    STT_PROVIDER: str = os.getenv("STT_PROVIDER", "sarvam")
 
     # Locked Primary LLM (Gemini 3.5 Flash Lite)
     LLM_PROVIDER: str = os.getenv("LLM_PROVIDER", "gemini")

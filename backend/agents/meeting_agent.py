@@ -3,7 +3,7 @@
 import asyncio
 import json
 import logging
-from typing import Dict, Literal, Optional
+from typing import Dict, Literal
 
 from agents.acoustic_diarizer import create_diarizer
 from agents.audio_processor import BoundedAudioQueue, convert_to_sarvam_pcm16

@@ -6,19 +6,19 @@ import uuid
 from typing import Optional
 
 from app.services.qa_service import qa_service
-from app.services.stt_service import stt_service
+from app.services.sarvam_stt_service import sarvam_stt_service
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
 @router.post("/process-transcript/{transcript_id}")
-async def process_transcript_qa(request: Request, transcript_id: str = Path(..., description="The NeMo transcript ID to process"), max_questions: Optional[int] = Body(None, description="Maximum number of questions to process"), max_context_chunks: int = Body(5, description="Maximum context chunks to retrieve per question")):
+async def process_transcript_qa(request: Request, transcript_id: str = Path(..., description="The transcript ID to process"), max_questions: Optional[int] = Body(None, description="Maximum number of questions to process"), max_context_chunks: int = Body(5, description="Maximum context chunks to retrieve per question")):
     """
     Process a transcribed meeting to generate personalized Q&A.
 
     This endpoint:
-    1. Retrieves the transcript by ID from NeMo service (local transcription)
+    1. Retrieves the transcript by ID from the stored Sarvam transcript
     2. Extracts questions from the transcript
     3. For each question, retrieves relevant personal context using the RAG pipeline
     4. Sends question + context to the LLM gateway to generate personalized answers
@@ -42,9 +42,9 @@ async def process_transcript_qa(request: Request, transcript_id: str = Path(...,
     )
 
     try:
-        # Retrieve the transcript from NeMo service
+        # Retrieve the stored transcript
         logger.debug(
-            f"Retrieving transcript from NeMo service",
+            f"Retrieving stored transcript",
             extra={
                 'correlation_id': correlation_id,
                 'extra_fields': {
@@ -56,11 +56,11 @@ async def process_transcript_qa(request: Request, transcript_id: str = Path(...,
         )
 
         transcript_start = time.time()
-        transcript_data = stt_service.get_transcript(transcript_id)
+        transcript_data = sarvam_stt_service.get_transcript(transcript_id)
         transcript_time = time.time() - transcript_start
 
         logger.debug(
-            f"Transcript retrieved successfully from NeMo service",
+            f"Transcript retrieved successfully",
             extra={
                 'correlation_id': correlation_id,
                 'extra_fields': {
@@ -327,8 +327,6 @@ async def qa_health(request: Request):
 
         init_start = time.time()
         from app.services.qa_service import qa_service
-        from app.services.rag_service import rag_service
-        from app.services.llm_gateway import llm_gateway
         init_time = time.time() - init_start
 
         logger.debug(
@@ -352,7 +350,7 @@ async def qa_health(request: Request):
                     "question_extractor": "available",
                     "rag_service": "available",
                     "llm_gateway": "available",
-                    "nemo_service": "available"  # local transcription service
+                    "sarvam_stt": "available"
                 }
             }
         )
@@ -411,6 +409,7 @@ async def qa_stats(request: Request):
         )
 
         rag_start = time.time()
+        from app.services.rag_service import rag_service
         rag_stats = rag_service.get_collection_stats()
         rag_time = time.time() - rag_start
 

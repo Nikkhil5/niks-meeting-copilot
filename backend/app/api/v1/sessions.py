@@ -128,7 +128,7 @@ async def issue_pairing_code(
     db: Session = Depends(get_db),
     authorization: Optional[str] = Header(default=None),
 ):
-    """Issue a one-time short-TTL pairing code for the Chrome extension."""
+    """Issue a one-time short-TTL pairing code for another client."""
     _check_session_auth(session_id, authorization)
     _get_session_or_404(db, session_id)
     ttl = 120

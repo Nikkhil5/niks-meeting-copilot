@@ -1,7 +1,7 @@
 """Realtime Intelligence Engine: utterance lifecycle, prefetch, streaming Gemini, and latency metrics."""
 
 import asyncio
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import Enum
 import logging

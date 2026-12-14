@@ -3,7 +3,7 @@ import { render, screen, fireEvent, act, waitFor } from '@testing-library/react'
 import '@testing-library/jest-dom';
 
 import App from './App';
-import MeetingWorkspace from './components/MeetingWorkspace';
+import MeetingWorkspace from './components/workspace/MeetingWorkspace';
 import { MeetingSessionProvider, useMeetingSession } from './context/MeetingSessionContext';
 import { NiksProvider } from './context/NiksContext';
 import { CrossTabProvider } from './context/CrossTabContext';

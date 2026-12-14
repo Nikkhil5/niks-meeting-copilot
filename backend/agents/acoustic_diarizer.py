@@ -230,7 +230,6 @@ class EmbeddingDiarizer:
         else:
             if self._classifier is None:
                 from speechbrain.inference.speaker import EncoderClassifier  # type: ignore
-                import torch  # noqa: F401
 
                 self._classifier = EncoderClassifier.from_hparams(
                     source="speechbrain/spkrec-ecapa-voxceleb",
@@ -308,8 +307,7 @@ def create_diarizer(prefix: str = "Speaker"):
     backend = os.getenv("DIARIZER_BACKEND", "pitch").strip().lower()
     if backend == "embedding":
         try:
-            import speechbrain  # noqa: F401
-            import torchaudio  # noqa: F401
+            from speechbrain.inference.speaker import EncoderClassifier  # noqa: F401
 
             return EmbeddingDiarizer(prefix=prefix)
         except Exception as exc:
