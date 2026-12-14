@@ -21,7 +21,7 @@ backend/chroma_db/
 chroma_db/
 *.sqlite3
 .cache/
-
+.claude/
 # ---------- Local SQLite runtime databases ----------
 *.db
 *.db-shm
