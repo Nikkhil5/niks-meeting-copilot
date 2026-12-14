@@ -1,5 +1,7 @@
 from fastapi import APIRouter, File, UploadFile, HTTPException, Form, BackgroundTasks, Request
 from fastapi.responses import JSONResponse
+from datetime import datetime, timezone
+import json
 import os
 import shutil
 import time
@@ -15,9 +17,50 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
-# Directory to store uploaded documents
-UPLOAD_DIR = Path("./uploaded_documents")
+# Directory to store uploaded documents. Resolved from the package location so
+# the path does not depend on the current working directory.
+UPLOAD_DIR = Path(__file__).resolve().parents[2] / "uploaded_documents"
 UPLOAD_DIR.mkdir(exist_ok=True)
+
+# Processed documents are recorded here. Uploaded files are deleted after
+# indexing, so this manifest is the source of truth for the knowledge list.
+MANIFEST_PATH = UPLOAD_DIR / "documents.json"
+
+
+def _load_documents() -> list:
+    try:
+        data = json.loads(MANIFEST_PATH.read_text())
+        return data if isinstance(data, list) else []
+    except FileNotFoundError:
+        return []
+    except Exception:
+        logger.warning("Could not read the document manifest", exc_info=True)
+        return []
+
+
+def _save_documents(documents: list) -> None:
+    try:
+        MANIFEST_PATH.write_text(json.dumps(documents, indent=2))
+    except Exception:
+        logger.warning("Could not write the document manifest", exc_info=True)
+
+
+def _record_processed_document(file_path: str, result: dict) -> None:
+    document_id = result.get("document_id")
+    try:
+        size = os.path.getsize(file_path)
+    except OSError:
+        size = 0
+    record = {
+        "document_id": document_id,
+        "filename": os.path.basename(file_path),
+        "size": size,
+        "chunks_count": result.get("num_chunks", 0),
+        "processed_at": datetime.now(timezone.utc).isoformat(),
+    }
+    documents = [d for d in _load_documents() if d.get("document_id") != document_id]
+    documents.append(record)
+    _save_documents(documents)
 
 @router.post("/upload")
 async def upload_document(request: Request, file: UploadFile = File(...)):
@@ -175,6 +218,7 @@ def process_document_background(file_path: str, task_id: str, document_id: Optio
                 message=result["message"],
                 result=result
             )
+            _record_processed_document(file_path, result)
             logger.info(
                 f"Document processing completed successfully",
                 extra={
@@ -506,16 +550,22 @@ async def search_documents(request: Request, q: str, n_results: int = 5):
 @router.get("/")
 async def list_documents():
     """
-    List all uploaded documents.
+    List indexed documents plus any uploaded file that is not indexed yet.
     """
-    documents = []
+    documents = _load_documents()
+    known_names = {d.get("filename") for d in documents}
     for file_path in UPLOAD_DIR.iterdir():
-        if file_path.is_file():
-            documents.append({
-                "filename": file_path.name,
-                "file_path": str(file_path),
-                "size": file_path.stat().st_size
-            })
+        if not file_path.is_file():
+            continue
+        if file_path.name == MANIFEST_PATH.name or file_path.name in known_names:
+            continue
+        documents.append({
+            "document_id": None,
+            "filename": file_path.name,
+            "file_path": str(file_path),
+            "size": file_path.stat().st_size,
+            "chunks_count": 0,
+        })
     return {"documents": documents}
 
 @router.get("/stats")

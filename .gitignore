@@ -22,6 +22,12 @@ chroma_db/
 *.sqlite3
 .cache/
 
+# ---------- Local SQLite runtime databases ----------
+*.db
+*.db-shm
+*.db-wal
+*.ses
+
 # ---------- Node / frontend ----------
 node_modules/
 frontend/node_modules/

@@ -77,6 +77,7 @@ class RealtimeIntelligenceEngine:
         self.current_candidate: Optional[Dict[str, Any]] = None
         self.speculative_enabled: bool = os.getenv("SPECULATIVE_GENERATION_ENABLED", "false").lower() == "true"
         self.question_debounce_seconds: float = float(os.getenv("QUESTION_DEBOUNCE_SECONDS", "0.15"))
+        self.suggest_on_discussion: bool = os.getenv("SUGGEST_ON_DISCUSSION", "true").lower() == "true"
 
         self._active_answer_task: Optional[asyncio.Task] = None
         self._debounce_task: Optional[asyncio.Task] = None
@@ -169,18 +170,44 @@ class RealtimeIntelligenceEngine:
         self.current_partial_text = ""
 
         # Always add finalized utterance to bounded session memory
-        realtime_context.get_memory(self.session_id).add_utterance(f"[{source_type}] {cleaned}")
+        mem = realtime_context.get_memory(self.session_id)
+        mem.add_utterance(f"[{source_type}] {cleaned}")
 
         # Auto-trigger answers for both tab_audio and microphone_audio turns
         if source_type not in ("tab_audio", "microphone_audio"):
             return
 
         detection = self.detector.detect(cleaned, is_final=True)
-        if not detection["is_candidate"]:
-            return
+        is_question = bool(detection["is_candidate"])
+        word_count = len(cleaned.split())
+
+        if not is_question:
+            # Also generate adaptive discussion replies on meaningful finalized turns
+            if not self.suggest_on_discussion or word_count < 3:
+                return
+
         if self.detector.is_duplicate(cleaned):
             return
         self.detector.mark_seen(cleaned)
+
+        lowered = cleaned.lower()
+        deep_keywords = (
+            "explain", "describe", "architecture", "walk me through", "design",
+            "how would you", "compare", "tradeoff", "trade-off", "why did you",
+            "detail", "deep dive", "approach", "strategy", "roadmap",
+        )
+        if word_count >= 22 or any(k in lowered for k in deep_keywords) or (not is_question and len(mem.recent_utterances) >= 4):
+            reply_mode = "detailed"
+            word_budget = "100-150 words"
+            max_tokens = 340
+        elif not is_question and word_count <= 8:
+            reply_mode = "brief"
+            word_budget = "0-50 words"
+            max_tokens = 160
+        else:
+            reply_mode = "standard"
+            word_budget = "50-100 words"
+            max_tokens = 240
 
         self._latency.question_confirmed_at = time.perf_counter()
         self.state = UtteranceState.QUESTION_CONFIRMED
@@ -193,7 +220,10 @@ class RealtimeIntelligenceEngine:
                 status="confirmed",
                 extra={
                     "confidence": detection["confidence"],
-                    "question_type": detection["question_type"],
+                    "question_type": detection["question_type"] if is_question else "discussion",
+                    "reply_mode": reply_mode,
+                    "word_budget": word_budget,
+                    "is_discussion_suggestion": not is_question,
                     "utterance_id": self.current_utterance_id,
                 },
             ),
@@ -220,7 +250,14 @@ class RealtimeIntelligenceEngine:
             if self.question_debounce_seconds > 0:
                 await asyncio.sleep(self.question_debounce_seconds)
             self._active_answer_task = asyncio.create_task(
-                self._stream_answer(response_id, cleaned, latency_snapshot)
+                self._stream_answer(
+                    response_id,
+                    cleaned,
+                    latency_snapshot,
+                    reply_mode=reply_mode,
+                    word_budget=word_budget,
+                    max_tokens=max_tokens,
+                )
             )
             await self._active_answer_task
 
@@ -247,7 +284,15 @@ class RealtimeIntelligenceEngine:
         except Exception as exc:
             logger.debug("Skipping QA persistence (session may not exist in DB): %s", exc)
 
-    async def _stream_answer(self, response_id: str, question: str, tracker: LatencyTracker) -> None:
+    async def _stream_answer(
+        self,
+        response_id: str,
+        question: str,
+        tracker: LatencyTracker,
+        reply_mode: str = "standard",
+        word_budget: str = "50-100 words",
+        max_tokens: int = 240,
+    ) -> None:
         self.state = UtteranceState.ANSWER_GENERATING
         await self.publish_fn(
             "assistant.answer.started",
@@ -257,7 +302,7 @@ class RealtimeIntelligenceEngine:
                 sequence_number=0,
                 text="",
                 status="generating",
-                extra={"question": question},
+                extra={"question": question, "reply_mode": reply_mode, "word_budget": word_budget},
             ),
         )
 
@@ -268,7 +313,12 @@ class RealtimeIntelligenceEngine:
                 "context.preparing",
                 self._event_envelope("context.preparing", response_id=response_id, text=question, status="preparing"),
             )
-            ctx = await realtime_context.get_or_prepare_context(self.session_id, question)
+            ctx = await realtime_context.get_or_prepare_context(
+                self.session_id,
+                question,
+                reply_mode=reply_mode,
+                word_budget=word_budget,
+            )
             tracker.context_ready_at = tracker.context_ready_at or ctx.ready_at
             await self.publish_fn(
                 "context.ready",
@@ -284,7 +334,7 @@ class RealtimeIntelligenceEngine:
 
             async for token in llm_gateway.generate_completion_stream(
                 prompt=ctx.prompt,
-                max_tokens=450,
+                max_tokens=max_tokens,
                 temperature=0.3,
                 system_prompt=ctx.system_prompt,
             ):

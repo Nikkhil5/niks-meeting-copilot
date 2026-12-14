@@ -1,295 +1,196 @@
-/* ==========================================================================
-   NIKS Companion - Futuristic HUD Styling
-   ========================================================================== */
-
-/* CSS Variables for Theme */
-:root {
-  --bg-primary: #0a0a0a;
-  --bg-secondary: #111111;
-  --bg-tertiary: #1a1a1a;
-  --bg-quaternary: #222222;
-
-  --glass-bg: rgba(10, 10, 10, 0.6);
-  --glass-border: rgba(255, 255, 255, 0.1);
-
-  --primary: #00f3ff;
-  --secondary: #ff00ff;
-  --accent: #ffff00;
-  --warning: #ffaa00;
-  --error: #ff0040;
-  --success: #00ff88;
-
-  --text-primary: #e0e0e0;
-  --text-secondary: #888888;
-  --text-muted: #444444;
-
-  --border-radius: 8px;
-  --border-radius-lg: 12px;
-
-  --transition: all 0.3s ease;
-  --transition-fast: all 0.1s ease;
-
-  --shadow-sm: 0 2px 4px rgba(0,0,0,0.3);
-  --shadow-md: 0 4px 8px rgba(0,0,0,0.4);
-  --shadow-lg: 0 8px 16px rgba(0,0,0,0.5);
-  --shadow-glow: 0 0 15px var(--primary);
-
-  --animation-pulse: pulse 2s infinite;
-  --animation-scan: scan 3s linear infinite;
-}
-
-/* Base Styles */
-/* Full-viewport, click-through overlay. Children opt back into pointer events.
-   Using inset:0 + explicit size gives .niks-avatar (position:absolute) a stable
-   containing block so its inline left/top land in real viewport coordinates. */
-.niks {
+.niks-root {
   position: fixed;
   inset: 0;
-  width: 100vw;
-  height: 100vh;
-  z-index: 9999;
   pointer-events: none;
-  user-select: none;
+  z-index: 2147483000;
+  --c: var(--mute, #60668A);
+  font-family: 'Instrument Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
 
-/* Avatar Styles */
+/* Floating animated cloud-bot mascot */
 .niks-avatar {
-  position: absolute;
-  width: 68px;
-  height: 68px;
+  position: fixed;
   pointer-events: auto;
-  cursor: pointer;
-  touch-action: manipulation;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  background: var(--glass-bg);
-  border: 1px solid var(--glass-border);
-  box-shadow: var(--shadow-sm), var(--shadow-glow);
-  transition: var(--transition);
-  overflow: hidden;
-  transform: scale(1);
+  width: 72px;
+  height: 76px;
+  border: 0;
+  background: transparent;
+  display: grid;
+  place-items: center;
+  cursor: grab;
+  padding: 0;
+  filter: drop-shadow(0 12px 22px rgba(24, 52, 140, 0.28));
+  transition: transform 0.2s ease, filter 0.3s ease;
+  touch-action: none;
+  animation: niks-bot-float 3.4s ease-in-out infinite;
 }
 
 .niks-avatar:hover {
-  transform: scale(1.05);
-  box-shadow: var(--shadow-md), var(--shadow-glow);
+  transform: translateY(-2px) scale(1.04);
 }
 
-.niks-avatar.is-dragging {
-  pointer-events: none;
+.niks-avatar:active {
+  cursor: grabbing;
   transform: scale(0.95);
 }
 
-.niks-avatar::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  padding: 1px;
-  background: linear-gradient(
-    45deg,
-    var(--primary),
-    var(--secondary)
-  );
-  -webkit-mask:
-    linear-gradient(#fff 0 0) content-box,
-    linear-gradient(#fff 0 0);
-  -webkit-mask-composite: destination-out;
-          mask-composite: exclude;
-  opacity: 0;
-  transition: opacity 0.3s;
+.niks-avatar.is-recording,
+.niks-avatar.is-transcribing,
+.niks-avatar.is-generating {
+  filter: drop-shadow(0 12px 24px rgba(101, 84, 232, 0.45));
 }
 
-.niks-avatar:hover::before {
-  opacity: 0.5;
+.niks-avatar.is-ready {
+  filter: drop-shadow(0 12px 24px rgba(11, 138, 116, 0.42));
 }
 
-.niks-avatar__ring {
-  position: absolute;
-  width: 100%;
-  height: 100%;
-  border: 2px solid var(--primary);
-  border-radius: 50%;
-  animation: var(--animation-pulse);
+.niks-avatar.is-error {
+  filter: drop-shadow(0 12px 24px rgba(229, 72, 77, 0.45));
 }
 
-.niks-avatar__pulse {
-  position: absolute;
-  width: 100%;
-  height: 100%;
-  border-radius: 50%;
-  background: radial-gradient(
-    circle at center,
-    transparent 0%,
-    rgba(0, 243, 255, 0.1) 40%,
-    rgba(0, 243, 255, 0) 50%
-  );
-  animation: pulse 3s ease-out infinite;
+@keyframes niks-bot-float {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
 }
 
-.niks-avatar__img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  border-radius: 50%;
-  pointer-events: none;
+.niks-mascot {
+  width: 72px;
+  height: 76px;
+  display: block;
+  overflow: visible;
 }
 
-.niks-avatar__status {
-  position: absolute;
-  bottom: 2px;
-  right: 2px;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: var(--text-secondary);
-  border: 2px solid var(--bg-primary);
-  box-shadow: var(--shadow-sm);
-  transition: background 0.3s;
+.niks-mascot-eyes {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: niks-eye-blink 4.2s ease-in-out infinite;
 }
 
-/* Avatar Status Indicators */
-.niks-avatar.is-offline .niks-avatar__status { background: var(--error); }
-.niks-avatar.is-online .niks-avatar__status { background: var(--success); }
-.niks-avatar.is-recording .niks-avatar__status { background: var(--warning); animation: pulse 1.5s infinite; }
-.niks-avatar.is-transcribing .niks-avatar__status { background: var(--primary); animation: pulse 2s infinite; }
-.niks-avatar.is-generating .niks-avatar__status { background: var(--secondary); animation: pulse 2s infinite; }
-.niks-avatar.is-ready .niks-avatar__status { background: var(--success); }
-.niks-avatar.is-error .niks-avatar__status { background: var(--error); animation: pulse 1s infinite; }
-
-.niks-avatar__badge {
-  position: absolute;
-  top: -4px;
-  right: -4px;
-  width: 18px;
-  height: 18px;
-  background: var(--error);
-  color: var(--bg-primary);
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 10px;
-  font-weight: bold;
-  box-shadow: var(--shadow-md);
-  animation: pulse 1.5s infinite;
-  pointer-events: none;
+@keyframes niks-eye-blink {
+  0%, 44%, 48%, 92%, 96%, 100% {
+    transform: scaleY(1);
+  }
+  46%, 94% {
+    transform: scaleY(0.12);
+  }
 }
 
-.niks-avatar__img {
-  transition: opacity 0.3s;
+.niks-mascot-eyes.is-thinking {
+  animation: niks-eye-think 1.3s ease-in-out infinite;
 }
 
-.niks-avatar__img.failed {
-  opacity: 0;
+@keyframes niks-eye-think {
+  0%, 100% {
+    transform: translateX(-1.5px);
+  }
+  50% {
+    transform: translateX(1.5px);
+  }
 }
 
-/* HUD Styles */
+.niks-mascot-arm-l {
+  transform-box: fill-box;
+  transform-origin: top center;
+}
+
+.niks-avatar.is-recording .niks-mascot-arm-l {
+  animation: niks-wave-arm 1.8s ease-in-out infinite;
+}
+
+@keyframes niks-wave-arm {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(8deg);
+  }
+}
+
+/* Floating glassmorphic HUD panel matching template */
 .niks-hud {
   position: fixed;
   right: 20px;
   bottom: 96px;
-  z-index: 9998;
+  width: min(360px, calc(100vw - 24px));
+  border-radius: 22px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--panel, #FFFFFF) 86%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(1.5);
+  backdrop-filter: blur(24px) saturate(1.5);
+  border: 1px solid color-mix(in srgb, var(--text, #14183A) 14%, transparent);
+  box-shadow: 0 30px 70px -20px rgba(20, 20, 60, 0.35);
+  color: var(--text, #14183A);
   pointer-events: none;
   opacity: 0;
-  visibility: hidden;
-  transition: opacity 0.3s var(--transition), visibility 0.3s var(--transition);
-  width: 320px;
-  max-width: 90vw;
-  background: var(--glass-bg);
-  border: 1px solid var(--glass-border);
-  border-radius: var(--border-radius-lg);
-  box-shadow: var(--shadow-lg), var(--shadow-glow);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  font-family: 'Courier New', monospace;
-  color: var(--text-primary);
-  overflow: hidden;
-}
-
-.niks-hud.is-open {
-  pointer-events: all;
-  opacity: 1;
-  visibility: visible;
-}
-
-.niks-hud.is-minimized {
-  height: 60px;
-  overflow: hidden;
-}
-
-.niks-hud.is-minimized .niks-hud__body,
-.niks-hud.is-minimized .niks-hud__footer {
-  display: none;
-}
-
-.niks-hud.is-minimized .niks-hud__header {
-  border-bottom: none;
-}
-
-.niks-hud.niks-status--offline { border-color: var(--error); }
-.niks-hud.niks-status--online { border-color: var(--success); }
-.niks-hud.niks-status--recording { border-color: var(--warning); }
-.niks-hud.niks-status--transcribing { border-color: var(--primary); }
-.niks-hud.niks-status--generating { border-color: var(--secondary); }
-.niks-hud.niks-status--ready { border-color: var(--success); }
-.niks-hud.niks-status--error { border-color: var(--error); }
-
-/* Header */
-.niks-hud__header {
-  display: flex;
-  align-items: center;
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--glass-border);
-  background: linear-gradient(
-    to bottom,
-    var(--glass-bg),
-    transparent
-  );
-}
-
-.niks-hud__logo {
-  width: 24px;
-  height: 24px;
-  margin-right: 8px;
-  background: linear-gradient(
-    45deg,
-    var(--primary),
-    var(--secondary)
-  );
-  -webkit-mask:
-    url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 2L15 6L19 6L16 9L18 13L12 10L6 13L8 9L5 6L9 6Z"/></svg>') center/contain no-repeat;
-  mask:
-    url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 2L15 6L19 6L16 9L18 13L12 10L6 13L8 9L5 6L9 6Z"/></svg>') center/contain no-repeat;
-}
-
-.niks-hud__brand {
+  transform: translateY(10px) scale(0.97);
+  transition: opacity 0.22s ease, transform 0.22s ease;
   display: flex;
   flex-direction: column;
 }
 
-.niks-hud__title {
-  font-size: 14px;
-  font-weight: bold;
-  letter-spacing: 1px;
-  text-transform: uppercase;
-  background: linear-gradient(
-    to right,
-    var(--primary),
-    var(--secondary)
-  );
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
+.niks-hud.is-open {
+  pointer-events: auto;
+  opacity: 1;
+  transform: translateY(0) scale(1);
 }
 
-.niks-hud__subtitle {
-  font-size: 10px;
-  color: var(--text-secondary);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
+.niks-hud.is-minimized .niks-bot-caps,
+.niks-hud.is-minimized .niks-bot-ans,
+.niks-hud.is-minimized .niks-bot-rec {
+  display: none;
+}
+
+.niks-hud__header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+}
+
+.niks-bars {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 18px;
+}
+
+.niks-bars span {
+  width: 3px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--mute, #60668A);
+}
+
+.niks-hud.niks-status--recording .niks-bars span {
+  background: var(--you, #6554E8);
+}
+
+.niks-bars.live span:nth-child(1) { animation: niks-eq 1.05s ease-in-out infinite 0s; }
+.niks-bars.live span:nth-child(2) { animation: niks-eq 1.05s ease-in-out infinite 0.18s; }
+.niks-bars.live span:nth-child(3) { animation: niks-eq 1.05s ease-in-out infinite 0.34s; }
+.niks-bars.live span:nth-child(4) { animation: niks-eq 1.05s ease-in-out infinite 0.22s; }
+.niks-bars.live span:nth-child(5) { animation: niks-eq 1.05s ease-in-out infinite 0.40s; }
+
+@keyframes niks-eq {
+  0%, 100% { height: 5px; }
+  50% { height: 17px; }
+}
+
+.niks-hud__title {
+  font-family: 'Bricolage Grotesque', 'Instrument Sans', system-ui, sans-serif;
+  font-weight: 800;
+  font-size: 15px;
+  letter-spacing: -0.02em;
+}
+
+.niks-hud__clock {
+  font-variant-numeric: tabular-nums;
+  color: var(--mute, #60668A);
+  font-size: 12px;
 }
 
 .niks-hud__spacer {
@@ -298,229 +199,251 @@
 
 .niks-hud__controls {
   display: flex;
-  gap: 8px;
+  align-items: center;
+  gap: 4px;
+}
+
+.niks-hud__recbtn {
+  padding: 5px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--line, #E0E3F3);
+  background: var(--panel2, #F2F3FB);
+  color: var(--text, #14183A);
+  font-size: 11.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.niks-hud__recbtn:hover:not(:disabled) {
+  background: var(--line, #E0E3F3);
+}
+
+.niks-hud__recbtn.recording {
+  background: color-mix(in srgb, #E5484D 14%, var(--panel2, #F2F3FB));
+  color: #D6363B;
+  border-color: color-mix(in srgb, #E5484D 35%, transparent);
+}
+
+.niks-hud__recbtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .niks-hud__btn {
   width: 28px;
   height: 28px;
-  border-radius: 50%;
-  background: var(--glass-bg);
-  border: 1px solid var(--glass-border);
-  color: var(--text-primary);
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  border-radius: 9px;
+  border: 0;
+  background: transparent;
+  color: var(--mute, #60668A);
+  display: grid;
+  place-items: center;
   cursor: pointer;
-  transition: var(--transition);
+  transition: background 0.15s ease, color 0.15s ease;
 }
 
 .niks-hud__btn:hover {
-  background: var(--bg-tertiary);
-  transform: translateY(-2px);
-  box-shadow: var(--shadow-sm);
+  background: var(--panel2, #F2F3FB);
+  color: var(--text, #14183A);
 }
 
-.niks-hud__btn:active {
-  transform: translateY(0);
-}
-
-/* Status Bar */
-.niks-hud__statusbar {
-  display: flex;
-  align-items: center;
-  padding: 8px 16px;
-  background: var(--glass-bg);
-}
-
-.niks-hud__dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--text-secondary);
-  margin-right: 8px;
-  animation: pulse 2s infinite;
-}
-
-.niks-hud.status--offline .niks-hud__dot { background: var(--error); }
-.niks-hud.status--online .niks-hud__dot { background: var(--success); }
-.niks-hud.status--recording .niks-hud__dot { background: var(--warning); animation: pulse 1.5s infinite; }
-.niks-hud.status--transcribing .niks-hud__dot { background: var(--primary); animation: pulse 2s infinite; }
-.niks-hud.status--generating .niks-hud__dot { background: var(--secondary); animation: pulse 2s infinite; }
-.niks-hud.status--ready .niks-hud__dot { background: var(--success); }
-.niks-hud.status--error .niks-hud__dot { background: var(--error); animation: pulse 1s infinite; }
-
-.niks-hud__status-text {
-  font-size: 13px;
-  font-weight: 500;
-  letter-spacing: 0.5px;
-}
-
-/* Scan Line */
-.niks-hud__scan {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 2px;
-  background: linear-gradient(
-    90deg,
-    transparent,
-    var(--primary),
-    var(--secondary),
-    transparent
-  );
-  background-size: 200% 100%;
-  animation: var(--animation-scan);
-  pointer-events: none;
-  z-index: 1;
-}
-
-/* Body */
-.niks-hud__body {
-  padding: 16px;
-}
-
-/* Simple Status */
-.niks-simple-status {
+/* Faded-top captions area */
+.niks-bot-caps {
+  padding: 0 14px;
+  height: 112px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  justify-content: flex-end;
+  gap: 6px;
+  overflow-y: auto;
+  -webkit-mask-image: linear-gradient(transparent, #000 35%);
+  mask-image: linear-gradient(transparent, #000 35%);
 }
 
-.niks-simple-status > div {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 12px;
-  border-radius: var(--border-radius);
-  background: var(--bg-tertiary);
-  border-left: 3px solid;
+.niks-bot-cap em {
+  font-style: normal;
+  font-weight: 600;
+  font-size: 12px;
+  color: var(--s1, #B85F00);
+  display: block;
 }
 
-.niks-status-offline { border-left-color: var(--error); }
-.niks-status-online { border-left-color: var(--success); }
-.niks-status-recording { border-left-color: var(--warning); }
-.niks-status-transcribing { border-left-color: var(--primary); }
-.niks-status-generating { border-left-color: var(--secondary); }
-.niks-status-ready { border-left-color: var(--success); }
-.niks-status-error { border-left-color: var(--error); }
-
-.niks-status-icon {
-  font-size: 16px;
-  width: 20px;
-  text-align: center;
-}
-
-.niks-simple-status span {
+.niks-bot-cap p {
   font-size: 13px;
+  line-height: 1.45;
+  color: var(--text, #14183A);
+  margin: 0;
 }
 
-/* Timer */
-.niks-timer {
+/* Soft lavender answer card */
+.niks-bot-ans {
+  margin: 10px 12px 12px;
+  border-radius: 16px;
+  padding: 12px 14px;
+  background: color-mix(in srgb, var(--you, #6554E8) 12%, var(--panel2, #F2F3FB));
+  min-height: 112px;
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
-  font-size: 11px;
-  color: var(--text-secondary);
 }
 
-.niks-timer__label {
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
+.niks-bot-steps {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
 }
 
-.niks-timer__value {
-  font-family: 'Courier New', monospace;
-  font-size: 14px;
-  font-weight: bold;
-  color: var(--text-primary);
-  margin-top: 2px;
+.niks-bot-steps i {
+  flex: 1;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--line, #E0E3F3);
+  transition: background 0.35s ease;
 }
 
-/* Footer */
-.niks-hud__footer {
+.niks-bot-steps i.on {
+  background: var(--you, #6554E8);
+}
+
+.niks-bot-lbl {
+  font-size: 12.5px;
+  color: var(--mute, #60668A);
+  margin-bottom: 4px;
+  min-height: 18px;
+}
+
+.niks-bot-lbl.err {
+  color: #D6363B;
+  font-weight: 600;
+}
+
+.niks-bot-txt {
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--text, #14183A);
+  max-height: 140px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+}
+
+.niks-bot-caret {
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  background: var(--you, #6554E8);
+  vertical-align: -2px;
+  margin-left: 2px;
+  animation: niks-blink 0.7s infinite;
+}
+
+@keyframes niks-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+.niks-bot-rec {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 12px 16px;
-  border-top: 1px solid var(--glass-border);
-  background: var(--glass-bg);
-  font-size: 11px;
-  color: var(--text-secondary);
+  gap: 6px;
+  padding: 0 14px 12px;
+  font-size: 11.5px;
+  color: var(--mute, #60668A);
 }
 
-.niks-hud__footer .niks-hud__dot {
+.niks-bot-rec i {
   width: 6px;
   height: 6px;
+  border-radius: 50%;
+  background: #E5484D;
+  flex: none;
 }
 
-.niks-hud__spacer {
-  flex: 1;
+.niks-bot-rec i.live {
+  animation: niks-blink 1.4s infinite;
 }
 
-.niks-kbd {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  background: var(--bg-tertiary);
-  border: 1px solid var(--glass-border);
-  border-radius: 4px;
-  font-family: 'Courier New', monospace;
-  font-size: 10px;
-  font-weight: bold;
-  letter-spacing: 0.5px;
+/* Electron Desktop Pet mode (192x208 transparent overlay) */
+.niks-electron-pet-app,
+.niks-electron-pet-root {
+  background: transparent !important;
+  width: 100vw;
+  height: 100vh;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  user-select: none;
 }
 
-/* Animations */
-@keyframes pulse {
-  0% {
-    transform: scale(1);
-    opacity: 0.7;
-  }
-  50% {
-    transform: scale(1.05);
-    opacity: 1;
-  }
-  100% {
-    transform: scale(1);
-    opacity: 0.7;
-  }
+.niks-pet-hit {
+  position: relative;
+  width: 136px;
+  height: 136px;
+  border-radius: 50%;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: grab;
+  display: grid;
+  place-items: center;
+  transition: transform 0.2s ease, filter 0.3s ease;
 }
 
-@keyframes scan {
-  0% {
-    background-position: -200% 0;
-  }
-  100% {
-    background-position: 200% 0;
-  }
+.niks-pet-hit:active {
+  cursor: grabbing;
+  transform: scale(0.95);
 }
 
-/* Responsive Adjustments */
-@media (max-width: 480px) {
-  .niks-hud {
-    width: 280px;
-  }
-
-  .niks-hud__title {
-    font-size: 12px;
-  }
-
-  .niks-hud__subtitle {
-    font-size: 9px;
-  }
+.niks-pet-img {
+  width: 120px;
+  height: 120px;
+  object-fit: contain;
+  border-radius: 50%;
+  pointer-events: none;
+  filter: drop-shadow(0 10px 20px rgba(0, 0, 0, 0.35));
 }
 
-/* Disabled States (from original stub) */
-.niks-listen__btn.is-disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
+.niks-pet-hit.state-idle .niks-pet-img,
+.niks-pet-hit.state-online .niks-pet-img {
+  animation: niks-bot-float 3.4s ease-in-out infinite;
 }
-.niks-listen__btn.is-disabled:hover {
-  transform: none;
-  border-color: rgba(148, 163, 184, 0.3);
-  background: rgba(148, 163, 184, 0.1);
+
+.niks-pet-hit.state-recording .niks-pet-img {
+  animation: niks-pet-pulse 1.2s ease-in-out infinite;
+  filter: drop-shadow(0 0 18px rgba(101, 84, 232, 0.8));
+}
+
+.niks-pet-hit.state-transcribing .niks-pet-img,
+.niks-pet-hit.state-generating_summary .niks-pet-img {
+  animation: niks-pet-spin-glow 1.8s linear infinite;
+  filter: drop-shadow(0 0 18px rgba(191, 143, 79, 0.85));
+}
+
+.niks-pet-hit.state-ready .niks-pet-img {
+  animation: niks-bot-float 2.6s ease-in-out infinite;
+  filter: drop-shadow(0 0 18px rgba(11, 138, 116, 0.8));
+}
+
+.niks-pet-hit.state-error .niks-pet-img {
+  filter: drop-shadow(0 0 18px rgba(229, 72, 77, 0.85));
+}
+
+@keyframes niks-pet-pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.06); }
+}
+
+@keyframes niks-pet-spin-glow {
+  0%, 100% { transform: rotate(-4deg) scale(1.03); }
+  50% { transform: rotate(4deg) scale(1.03); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .niks-root * {
+    animation: none !important;
+    transition: none !important;
+  }
 }

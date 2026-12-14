@@ -1,38 +1,56 @@
 import React, { useState, useEffect } from 'react';
 import './App.css';
 import NiksCompanion from './components/NiksCompanion';
+import LaunchScreen from './components/LaunchScreen';
 import HomeUpload from './components/HomeUpload';
 import MeetingWorkspace from './components/workspace/MeetingWorkspace';
 import { useNiks } from './context/NiksContext';
 
 function App() {
   const [isInitialized, setIsInitialized] = useState(false);
-  const [workspaceOpen, setWorkspaceOpen] = useState(() => {
+  const [isElectronPet] = useState(() => {
     try {
-      return new URLSearchParams(window.location.search).has('session_id');
+      return new URLSearchParams(window.location.search).get('electron_pet') === '1';
     } catch {
       return false;
     }
   });
+  const [view, setView] = useState(() => {
+    try {
+      return new URLSearchParams(window.location.search).has('session_id') ? 'workspace' : 'launch';
+    } catch {
+      return 'launch';
+    }
+  });
+  const [workspaceNav, setWorkspaceNav] = useState('live');
   const { updateNiksState } = useNiks();
 
-  // Initialize app
   useEffect(() => {
     setIsInitialized(true);
   }, []);
 
+  // Step 1 -> Step 2: Landing page "Launch NIKS" activates floating bot and opens Dashboard
   const handleLaunch = () => {
-    // Open the 3-column Meeting Workspace immediately AND activate the NIKS avatar
-    setWorkspaceOpen(true);
-
+    setView('home');
     updateNiksState({
-      isActivated: true, // <-- makes the NIKS avatar render/visible
-      isOpen: false,     // HUD starts closed (user clicks avatar to open)
+      isActivated: true,
+      isOpen: false,
       position: {
-        x: Math.max(0, window.innerWidth - 80), // bottom-right corner with margin
-        y: Math.max(0, window.innerHeight - 80)
+        x: Math.max(0, window.innerWidth - 80),
+        y: Math.max(0, window.innerHeight - 80),
       },
-      lastInteraction: Date.now()
+      lastInteraction: Date.now(),
+    });
+  };
+
+  // Step 2 -> Step 3: Dashboard "Start live session" opens 3-column MeetingWorkspace.
+  // Sidebar entries open the workspace on their own section.
+  const handleStartWorkspace = (nav = 'live') => {
+    setWorkspaceNav(nav);
+    setView('workspace');
+    updateNiksState({
+      isActivated: true,
+      lastInteraction: Date.now(),
     });
   };
 
@@ -49,25 +67,42 @@ function App() {
     );
   }
 
+  if (isElectronPet) {
+    return (
+      <div className="App niks-electron-pet-app">
+        <NiksCompanion isElectronPet />
+      </div>
+    );
+  }
+
   return (
     <div className="App">
-      {/* Skip to main content link for accessibility */}
       <a href="#main-content" className="skip-link">
         Skip to main content
       </a>
 
-      {/* Main application content - Home Screen or 3-column Meeting Workspace */}
-      {workspaceOpen ? (
-        <main id="main-content">
-          <MeetingWorkspace onBackToUpload={() => setWorkspaceOpen(false)} />
-        </main>
-      ) : (
+      {view === 'launch' && (
         <div className="main-content" id="main-content">
-          <HomeUpload onLaunch={handleLaunch} />
+          <LaunchScreen onLaunch={handleLaunch} />
         </div>
       )}
 
-      {/* NIKS AI Companion - Floats above all content */}
+      {view === 'home' && (
+        <div className="main-content" id="main-content">
+          <HomeUpload onLaunch={handleStartWorkspace} />
+        </div>
+      )}
+
+      {view === 'workspace' && (
+        <main id="main-content">
+          <MeetingWorkspace
+            initialNav={workspaceNav}
+            autoStart={workspaceNav === 'live'}
+            onBackToUpload={() => setView('home')}
+          />
+        </main>
+      )}
+
       <NiksCompanion />
     </div>
   );

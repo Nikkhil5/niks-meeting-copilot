@@ -42,6 +42,9 @@ export const useAudioRecording = () => {
 
     try {
       const ctx = new AudioCtx();
+      if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+        ctx.resume().catch(() => {});
+      }
       const source = ctx.createMediaStreamSource(stream);
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 256;
@@ -61,7 +64,7 @@ export const useAudioRecording = () => {
             sumSq += dataArray[i] * dataArray[i];
           }
           const rms = Math.sqrt(sumSq / dataArray.length);
-          const normalized = Math.min(1, rms * 3.2);
+          const normalized = Math.min(1, rms * 8.0);
           setAudioLevel(normalized);
         }
         rafRef.current = requestAnimationFrame(sampleLoop);
@@ -77,7 +80,6 @@ export const useAudioRecording = () => {
     const { skipRecorder = false } = options || {};
     try {
       setIsMicAvailable(true);
-      console.log('[AUDIO] startRecording called');
 
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
@@ -87,7 +89,6 @@ export const useAudioRecording = () => {
         },
       });
       streamRef.current = stream;
-      console.log('[AUDIO] Media stream obtained:', stream);
 
       startAnalyser(stream);
 
@@ -98,13 +99,11 @@ export const useAudioRecording = () => {
 
       const recorder = new MediaRecorder(stream);
       setMediaRecorder(recorder);
-        audioChunksRef.current = [];
-      console.log('[AUDIO] MediaRecorder created:', recorder);
+      audioChunksRef.current = [];
 
       recorder.ondataavailable = (event) => {
         if (event.data.size > 0) {
           audioChunksRef.current.push(event.data);
-          console.log('[AUDIO] Data available, chunk size:', event.data.size, 'total chunks:', audioChunksRef.current.length);
         }
       };
 
@@ -118,17 +117,13 @@ export const useAudioRecording = () => {
         throw new Error(`MediaRecorder error: ${event.error.message || event.error.name || 'Unknown error'}`);
       };
 
-      console.log('[AUDIO] Starting MediaRecorder');
       recorder.start();
-      console.log('[AUDIO] MediaRecorder started, state:', recorder.state);
 
       // Verify that the recorder actually started
       // We don't throw an error here to prevent false positives that break recording flow
       // if there's a brief delay in state update
       if (recorder.state !== 'recording') {
         console.warn(`MediaRecorder state is not 'recording' immediately after start(): ${recorder.state}`);
-      } else {
-        console.log('[AUDIO] MediaRecorder correctly reporting recording state');
       }
 
       return stream;
@@ -141,15 +136,12 @@ export const useAudioRecording = () => {
 
   // Stop microphone recording
   const stopRecording = () => {
-    console.log('[AUDIO] stopRecording called, mediaRecorder:', mediaRecorder, 'state:', mediaRecorder ? mediaRecorder.state : 'null');
     return new Promise((resolve, reject) => {
       if (mediaRecorder && mediaRecorder.state === 'recording') {
-        console.log('[AUDIO] Stopping mediaRecorder');
         // Set up handlers to resolve the promise when recording stops
         const handleStop = () => {
           // Create blob from recorded chunks
           const blob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
-          console.log('[AUDIO] Created blob from', audioChunksRef.current.length, 'chunks, size:', blob.size, 'bytes');
           // Clear the ref for next recording
           audioChunksRef.current = [];
           resolve(blob);
@@ -172,14 +164,12 @@ export const useAudioRecording = () => {
           streamRef.current.getTracks().forEach((t) => t.stop());
           streamRef.current = null;
         }
-        console.log('[AUDIO] MediaRecorder stop() called');
       } else {
         stopAnalyser();
         if (streamRef.current) {
           streamRef.current.getTracks().forEach((t) => t.stop());
           streamRef.current = null;
         }
-        console.log('[AUDIO] Not recording, resolving with null blob');
         // Not recording, resolve with null blob
         resolve(null);
       }

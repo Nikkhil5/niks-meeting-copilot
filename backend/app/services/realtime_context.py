@@ -85,7 +85,14 @@ class RealtimeContextPrefetcher:
         overlap = len(w1 & w2) / max(len(w1), len(w2))
         return overlap < 0.6
 
-    def build_prompts(self, session_id: str, question: str, rag_chunks: List[Dict[str, Any]]) -> tuple[str, str]:
+    def build_prompts(
+        self,
+        session_id: str,
+        question: str,
+        rag_chunks: List[Dict[str, Any]],
+        reply_mode: str = "standard",
+        word_budget: str = "50-100 words",
+    ) -> tuple[str, str]:
         mem = self.get_memory(session_id)
         transcript_block = mem.format_transcript()
         qa_block = mem.format_qa_history()
@@ -95,15 +102,22 @@ class RealtimeContextPrefetcher:
 
         system_prompt = (
             "You are NIKS, a real-time AI meeting and interview copilot. "
-            "Answer concisely, naturally, and accurately in first-person when answering interview questions. "
-            "Use the provided meeting context, prior Q&A memory, and personal RAG documents. "
+            "Always respond in clear, natural, ready-to-speak English "
+            "(even if the meeting turn is in Hindi or Hinglish). "
+            f"Target reply length: {word_budget} (mode: {reply_mode}). "
+            "For brief turns (0-50 words), give a crisp 1-2 sentence reply you can say immediately. "
+            "For standard turns (50-100 words), give a balanced, direct point with supporting context. "
+            "For detailed/pause moments (100-150 words), give a thorough, well-structured response. "
+            "Use first-person when answering interview questions or proposing next steps. "
+            "Ground your reply in the meeting transcript, prior Q&A memory, and personal RAG documents. "
             "Never fabricate experience, projects, or unsupported facts."
         )
         prompt = (
             f"RECENT MEETING TRANSCRIPT:\n{transcript_block or 'None yet.'}\n\n"
             f"RECENT Q&A MEMORY:\n{qa_block or 'None.'}\n\n"
             f"PERSONAL DOCUMENT CONTEXT (RAG):\n{rag_block}\n\n"
-            f"QUESTION:\n{question}"
+            f"LATEST DISCUSSION / QUESTION:\n{question}\n\n"
+            f"SUGGEST A SUITABLE ENGLISH REPLY ({word_budget}):"
         )
         return system_prompt, prompt
 
@@ -171,12 +185,24 @@ class RealtimeContextPrefetcher:
         self._prefetch_tasks[session_id] = task
         return task
 
-    async def get_or_prepare_context(self, session_id: str, final_question: str) -> PreparedContext:
+    async def get_or_prepare_context(
+        self,
+        session_id: str,
+        final_question: str,
+        reply_mode: str = "standard",
+        word_budget: str = "50-100 words",
+    ) -> PreparedContext:
         """Return cached context if matching, await in-flight prefetch, or run fresh retrieval."""
         cached = self._cached_contexts.get(session_id)
         if cached and not self._substantially_different(cached.question, final_question):
             # Refresh prompts with latest memory while reusing prefetched RAG chunks
-            sys_p, user_p = self.build_prompts(session_id, final_question, cached.rag_chunks)
+            sys_p, user_p = self.build_prompts(
+                session_id,
+                final_question,
+                cached.rag_chunks,
+                reply_mode=reply_mode,
+                word_budget=word_budget,
+            )
             return PreparedContext(
                 question=final_question,
                 rag_chunks=cached.rag_chunks,

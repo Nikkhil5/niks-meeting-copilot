@@ -11,13 +11,18 @@ import AnswerPanel from './AnswerPanel';
 import WaveformBar from './WaveformBar';
 import './MeetingWorkspace.css';
 
-export default function MeetingWorkspace() {
+// Auto-start runs once per page load. React StrictMode mounts effects twice in
+// development, and a second start would open a second session and a second mic.
+let autoStartUsed = false;
+
+export default function MeetingWorkspace({ initialNav = 'live', autoStart = true, onBackToUpload }) {
   const {
     sessionId,
     meetingTitle,
     isRecording,
     isPaused,
     tabAudioActive,
+    audioLevel: sessionAudioLevel,
     summary,
     discussionPoints,
     actionItems,
@@ -25,9 +30,11 @@ export default function MeetingWorkspace() {
     updateMeetingState,
     startRecording,
     stopRecording,
+    stopRecordingSilently,
     setTranscriptionComplete,
     setSummaryComplete,
     connectSessionEvents,
+    disconnectSessionEvents,
   } = useMeetingSession();
   const { publish } = useCrossTab();
   const {
@@ -36,7 +43,7 @@ export default function MeetingWorkspace() {
     audioLevel,
   } = useAudioRecording();
 
-  const [activeNav, setActiveNav] = useState('live');
+  const [activeNav, setActiveNav] = useState(initialNav);
   const [isAnswerOpen, setIsAnswerOpen] = useState(true);
   const [mobileTab, setMobileTab] = useState('transcript');
   const [documents, setDocuments] = useState([]);
@@ -46,12 +53,25 @@ export default function MeetingWorkspace() {
   const micPubRef = useRef(null);
   const hasAutoStartedRef = useRef(false);
 
+  // Leaving the workspace must release the microphone, end the backend session
+  // and close the event socket. Otherwise the mic light stays on and the agent
+  // keeps a room open for a meeting the user already left.
+  const cleanupRef = useRef({});
+  cleanupRef.current = { stopAudioRecording, stopRecordingSilently, sessionId, disconnectSessionEvents };
+
   useEffect(() => {
     return () => {
+      const c = cleanupRef.current || {};
       if (livekitRoomRef.current) {
         try { livekitRoomRef.current.disconnect(); } catch {}
         livekitRoomRef.current = null;
       }
+      try { c.stopAudioRecording?.(); } catch {}
+      try { c.stopRecordingSilently?.(); } catch {}
+      if (c.sessionId && typeof niksApi.endSession === 'function') {
+        niksApi.endSession(c.sessionId).catch(() => {});
+      }
+      try { c.disconnectSessionEvents?.(); } catch {}
     };
   }, []);
 
@@ -65,6 +85,17 @@ export default function MeetingWorkspace() {
       // Backend may be offline in unit tests
     }
   }, []);
+
+  const updateMeetingRef = useRef(updateMeetingState);
+  useEffect(() => {
+    updateMeetingRef.current = updateMeetingState;
+  });
+
+  useEffect(() => {
+    if (isRecording) {
+      updateMeetingRef.current({ audioLevel });
+    }
+  }, [audioLevel, isRecording]);
 
   useEffect(() => {
     fetchDocuments();
@@ -85,15 +116,18 @@ export default function MeetingWorkspace() {
         });
         connectSessionEvents(urlSessionId);
       } else if (
+        autoStart &&
+        !autoStartUsed &&
         !hasAutoStartedRef.current &&
         typeof navigator !== 'undefined' &&
         navigator.mediaDevices &&
         typeof navigator.mediaDevices.getUserMedia === 'function' &&
-        !isRecording
+        !sessionId
       ) {
         autoStartTimer = setTimeout(() => {
-          if (!hasAutoStartedRef.current) {
+          if (!hasAutoStartedRef.current && !autoStartUsed) {
             hasAutoStartedRef.current = true;
+            autoStartUsed = true;
             handleStart();
           }
         }, 0);
@@ -153,8 +187,8 @@ export default function MeetingWorkspace() {
             setActionError(`LiveKit real-time stream unavailable: ${lkErr.message || 'connection failed'}`);
           }
         }
-      } catch {
-        // Allow local mic recording even if backend v1 session creation is unavailable
+      } catch (sessionErr) {
+        setActionError(`Session error: ${sessionErr?.message || 'Backend unavailable'}`);
       }
     } catch (err) {
       setActionError(err.message || 'Microphone access error');
@@ -217,6 +251,10 @@ export default function MeetingWorkspace() {
       }
     }
 
+    // The session is over: close the event socket so the UI stops showing the
+    // live indicator and does not try to reconnect to a finished session.
+    try { disconnectSessionEvents(); } catch {}
+
     if (wasLiveKitConnected) {
       updateMeetingState({
         isMeetingActive: false,
@@ -266,6 +304,7 @@ export default function MeetingWorkspace() {
     setTranscriptionComplete,
     setSummaryComplete,
     updateMeetingState,
+    disconnectSessionEvents,
   ]);
 
   return (
@@ -276,21 +315,39 @@ export default function MeetingWorkspace() {
         onStop={handleStop}
         isAnswerOpen={isAnswerOpen}
         onToggleAnswer={() => setIsAnswerOpen((v) => !v)}
+        onBackToHome={onBackToUpload}
       />
 
       {actionError && (
-        <div className="px-4 py-2 text-xs bg-[rgba(239,68,68,0.12)] border-b border-[rgba(239,68,68,0.3)] text-[#fca5a5]">
-          {actionError}
+        <div
+          className="px-4 py-2 text-xs flex items-center justify-between gap-2"
+          style={{
+            background: 'rgba(229, 72, 77, 0.10)',
+            borderBottom: '1px solid rgba(229, 72, 77, 0.30)',
+            color: 'var(--danger, #D6363B)',
+          }}
+          role="alert"
+        >
+          <span>{actionError}</span>
+          <button
+            type="button"
+            className="niks-btn"
+            style={{ padding: '2px 8px', fontSize: '11px' }}
+            onClick={() => setActionError('')}
+          >
+            Dismiss
+          </button>
         </div>
       )}
 
       {(isRecording || tabAudioActive) && !consentDismissed && (
         <div
-          className="px-4 py-1.5 text-xs bg-[rgba(191,143,79,0.12)] border-b border-[rgba(191,143,79,0.3)] text-[#f2efe8] flex items-center justify-between gap-2"
+          className="px-4 py-1.5 text-xs bg-[rgba(191,143,79,0.12)] border-b border-[rgba(191,143,79,0.3)] flex items-center justify-between gap-2"
+          style={{ color: 'var(--text, #14183A)' }}
           role="status"
           data-testid="recording-consent-banner"
         >
-          <span>
+          <span className="min-w-0 flex-1">
             Recording &amp; live transcription active — microphone and participant audio are being captured. Ensure participants have consented.
           </span>
           <button
@@ -427,7 +484,7 @@ export default function MeetingWorkspace() {
       </main>
 
       <WaveformBar
-        audioLevel={audioLevel}
+        audioLevel={audioLevel || sessionAudioLevel || 0}
         isRecording={isRecording}
         isPaused={isPaused}
       />

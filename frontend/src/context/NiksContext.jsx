@@ -23,9 +23,7 @@ export const NiksProvider = ({ children }) => {
 
   const updateNiksState = (updates) => {
     setState(prev => {
-      const nextState = { ...prev, ...updates };
-      console.log('[NIKS] state updated', nextState);
-      return nextState;
+      return { ...prev, ...updates };
     });
   };
 

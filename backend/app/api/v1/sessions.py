@@ -82,6 +82,26 @@ async def create_session(
 ):
     """Create a local meeting session with a unique LiveKit room and short-lived session token."""
     _check_create_auth(x_niks_api_key)
+
+    # This is a single-user desktop product, so only one meeting may be live.
+    # Ending the previous session here also stops its LiveKit agent and keeps
+    # stale "active" rows (and their cloud rooms) from piling up.
+    previous = (
+        db.query(MeetingSession)
+        .filter(MeetingSession.status.in_(["active", "paused"]))
+        .all()
+    )
+    if previous:
+        ended_at = datetime.now(timezone.utc)
+        for old in previous:
+            old.status = "ended"
+            old.ended_at = ended_at
+        db.commit()
+        for old in previous:
+            await event_bus.publish_event(
+                old.id, "session.disconnected", {"session_id": old.id}
+            )
+
     session_id = str(uuid.uuid4())
     room_name = f"niks-room-{session_id[:12]}"
     record = MeetingSession(

@@ -16,7 +16,7 @@ export const useMeetingSession = () => {
 export const MeetingSessionProvider = ({ children }) => {
   const [recordingElapsedTime, setRecordingElapsedTime] = useState(0);
   const [state, setState] = useState({
-    sessionId: Math.random().toString(36).substr(2, 9),
+    sessionId: null,
     meetingTitle: 'Live Meeting Session',
     platform: 'Google Meet',
     isMeetingActive: false,
@@ -54,6 +54,8 @@ export const MeetingSessionProvider = ({ children }) => {
   const recordingStartTimeRef = useRef(null);
   const isRecordingRef = useRef(false);
   const wsRef = useRef(null);
+  const wsStateRef = useRef({ sessionId: null, token: null, lastSeq: 0, attempts: 0, timer: null, manualClose: false });
+  const openSocketRef = useRef(null);
   const seenEventIdsRef = useRef(new Set());
   const deltaBufferRef = useRef({}); // response_id -> pending text
   const flushTimerRef = useRef(null);
@@ -137,6 +139,7 @@ export const MeetingSessionProvider = ({ children }) => {
       updateMeetingState({ sarvamStatus: payload.status || 'disconnected' });
     } else if (msg.type === 'session.connected') {
       updateMeetingState({
+        wsStatus: 'connected',
         livekitStatus: payload.livekit_room ? 'connected' : 'disconnected',
       });
     } else if (msg.type === 'session.disconnected') {
@@ -144,6 +147,10 @@ export const MeetingSessionProvider = ({ children }) => {
         recordingState: 'STOPPED',
         livekitStatus: 'disconnected',
         sarvamStatus: 'disconnected',
+        isMeetingActive: false,
+        isRecording: false,
+        isPaused: false,
+        niksStatus: 'READY',
       });
     } else if (msg.type === 'question.candidate') {
       updateMeetingState({ candidateQuestion: payload.text || '' });
@@ -244,8 +251,6 @@ export const MeetingSessionProvider = ({ children }) => {
           },
         ],
       }));
-    } else if (msg.type === 'session.connected') {
-      updateMeetingState({ wsStatus: 'connected' });
     } else if (msg.type === 'session.paused') {
       updateMeetingState({ isPaused: true, niksStatus: 'PAUSED' });
     } else if (msg.type === 'session.resumed') {
@@ -254,20 +259,17 @@ export const MeetingSessionProvider = ({ children }) => {
         isPaused: false,
         niksStatus: prev.isRecording ? 'RECORDING' : 'ONLINE',
       }));
-    } else if (msg.type === 'session.disconnected') {
-      updateMeetingState({
-        isMeetingActive: false,
-        isRecording: false,
-        isPaused: false,
-        niksStatus: 'READY',
-      });
     } else if (msg.type === 'session.error') {
       updateMeetingState({ niksStatus: 'ERROR' });
     }
   };
 
-  const connectSessionEvents = (sessionId, token = null) => {
-    if (!sessionId || typeof WebSocket === 'undefined') return;
+  // Live session events. The socket reconnects with backoff and asks the
+  // backend for every event after the last sequence number it saw, so a short
+  // network drop never loses transcript lines.
+  const openSessionSocket = () => {
+    const s = wsStateRef.current;
+    if (!s.sessionId || typeof WebSocket === 'undefined') return;
     if (wsRef.current) {
       try { wsRef.current.close(); } catch {}
       wsRef.current = null;
@@ -275,18 +277,72 @@ export const MeetingSessionProvider = ({ children }) => {
 
     const apiBase = process.env.REACT_APP_API_URL || 'http://localhost:8000';
     const wsBase = apiBase.replace(/^http/, 'ws');
-    const qs = token ? `?token=${encodeURIComponent(token)}` : '';
-    const ws = new WebSocket(`${wsBase}/api/v1/sessions/${sessionId}/events${qs}`);
+    const params = new URLSearchParams();
+    if (s.token) params.set('token', s.token);
+    if (s.lastSeq > 0) params.set('last_seq', String(s.lastSeq));
+    const qs = params.toString() ? `?${params.toString()}` : '';
+
+    let ws;
+    try {
+      ws = new WebSocket(`${wsBase}/api/v1/sessions/${s.sessionId}/events${qs}`);
+    } catch {
+      updateMeetingState({ wsStatus: 'error' });
+      return;
+    }
     wsRef.current = ws;
 
-    ws.onopen = () => updateMeetingState({ wsStatus: 'connected' });
-    ws.onclose = () => updateMeetingState({ wsStatus: 'disconnected' });
+    ws.onopen = () => {
+      s.attempts = 0;
+      updateMeetingState({ wsStatus: 'connected' });
+    };
     ws.onerror = () => updateMeetingState({ wsStatus: 'error' });
     ws.onmessage = (evt) => {
       try {
-        handleSessionEvent(JSON.parse(evt.data));
+        const msg = JSON.parse(evt.data);
+        if (typeof msg.seq === 'number' && msg.seq > s.lastSeq) s.lastSeq = msg.seq;
+        handleSessionEvent(msg);
       } catch {}
     };
+    ws.onclose = () => {
+      wsRef.current = null;
+      updateMeetingState({ wsStatus: 'disconnected' });
+      if (s.manualClose) return;
+      const delay = Math.min(15000, 1000 * 2 ** Math.min(s.attempts, 4));
+      s.attempts += 1;
+      if (s.timer) clearTimeout(s.timer);
+      s.timer = setTimeout(() => openSocketRef.current?.(), delay);
+    };
+  };
+
+  openSocketRef.current = openSessionSocket;
+
+  const connectSessionEvents = (sessionId, token = null) => {
+    if (!sessionId || typeof WebSocket === 'undefined') return;
+    const s = wsStateRef.current;
+    if (s.timer) {
+      clearTimeout(s.timer);
+      s.timer = null;
+    }
+    s.sessionId = sessionId;
+    s.token = token;
+    s.lastSeq = 0;
+    s.attempts = 0;
+    s.manualClose = false;
+    openSessionSocket();
+  };
+
+  const disconnectSessionEvents = () => {
+    const s = wsStateRef.current;
+    s.manualClose = true;
+    if (s.timer) {
+      clearTimeout(s.timer);
+      s.timer = null;
+    }
+    if (wsRef.current) {
+      try { wsRef.current.close(); } catch {}
+      wsRef.current = null;
+    }
+    updateMeetingState({ wsStatus: 'disconnected' });
   };
 
   // Reset meeting state to initial values
@@ -300,7 +356,7 @@ export const MeetingSessionProvider = ({ children }) => {
     isRecordingRef.current = false;
     recordingStartTimeRef.current = null;
     setState({
-      sessionId: Math.random().toString(36).substr(2, 9),
+      sessionId: null,
       meetingTitle: 'Live Meeting Session',
       platform: 'Google Meet',
       isMeetingActive: false,
@@ -331,11 +387,9 @@ export const MeetingSessionProvider = ({ children }) => {
   // Start recording
   const startRecording = () => {
     const now = Date.now();
-    console.log('[TIMER] startRecording called at', now);
     recordingStartTimeRef.current = now;
     // Update ref immediately for timer consistency
     isRecordingRef.current = true;
-    console.log('[TIMER] Set recordingStartTimeRef to', recordingStartTimeRef.current, 'isRecordingRef to', isRecordingRef.current);
     updateMeetingState({
       isMeetingActive: true,
       isRecording: true,
@@ -346,46 +400,48 @@ export const MeetingSessionProvider = ({ children }) => {
 
     // Start timer using ref to avoid stale closures
     if (timerRef.current) {
-      console.log('[TIMER] Clearing existing timer:', timerRef.current);
       clearInterval(timerRef.current);
     }
-    console.log('[TIMER] Setting up new interval timer');
     timerRef.current = setInterval(() => {
       if (isRecordingRef.current && recordingStartTimeRef.current !== null) {
         const elapsed = Date.now() - recordingStartTimeRef.current;
         setRecordingElapsedTime(elapsed);
       }
     }, 1000);
-    console.log('[TIMER] Timer set up with ID:', timerRef.current);
   };
 
   // Stop recording
   const stopRecording = () => {
-    console.log('[TIMER] stopRecording called');
-    // Clear timer using ref
     if (timerRef.current) {
-      console.log('[TIMER] Clearing timer:', timerRef.current);
-      try {
-        clearInterval(timerRef.current);
-      } catch (clearError) {
-        console.error('[TIMER] Error clearing timer:', clearError);
-      }
+      clearInterval(timerRef.current);
       timerRef.current = null;
     }
     // Update ref immediately for timer consistency
     isRecordingRef.current = false;
     recordingStartTimeRef.current = null;
-    console.log('[TIMER] Set isRecordingRef to false, recordingStartTimeRef to null');
 
-    try {
-      updateMeetingState({
-        isRecording: false,
-        isTranscribing: true,
-        niksStatus: 'TRANSCRIBING'
-      });
-    } catch (updateError) {
-      console.error('[TIMER] Error in updateMeetingState during stopRecording:', updateError);
+    updateMeetingState({
+      isRecording: false,
+      isTranscribing: true,
+      niksStatus: 'TRANSCRIBING'
+    });
+  };
+
+  // Stop the timer and recording flags without moving the session into the
+  // TRANSCRIBING state. Used when the user leaves the workspace.
+  const stopRecordingSilently = () => {
+    if (timerRef.current) {
+      clearInterval(timerRef.current);
+      timerRef.current = null;
     }
+    isRecordingRef.current = false;
+    recordingStartTimeRef.current = null;
+    updateMeetingState({
+      isRecording: false,
+      isTranscribing: false,
+      isMeetingActive: false,
+      niksStatus: 'ONLINE',
+    });
   };
 
   // Append a live transcript segment during active recording
@@ -461,14 +517,7 @@ export const MeetingSessionProvider = ({ children }) => {
 
   // Keep isRecordingRef in sync with isRecording state
   useEffect(() => {
-    console.log('[TIMER] isRecording state changed to:', state.isRecording);
-    console.log('[TIMER] Before sync: isRecordingRef.current =', isRecordingRef.current);
-    try {
-      isRecordingRef.current = state.isRecording;
-      console.log('[TIMER] After sync: isRecordingRef.current =', isRecordingRef.current);
-    } catch (syncError) {
-      console.error('[TIMER] Error in isRecordingRef sync:', syncError);
-    }
+    isRecordingRef.current = state.isRecording;
   }, [state.isRecording]);
 
   // Reset to idle state
@@ -530,6 +579,7 @@ export const MeetingSessionProvider = ({ children }) => {
   };
 
   useEffect(() => {
+    const wsState = wsStateRef.current;
     return () => {
       if (timerRef.current) {
         clearInterval(timerRef.current);
@@ -538,6 +588,11 @@ export const MeetingSessionProvider = ({ children }) => {
       if (flushTimerRef.current) {
         clearTimeout(flushTimerRef.current);
         flushTimerRef.current = null;
+      }
+      wsState.manualClose = true;
+      if (wsState.timer) {
+        clearTimeout(wsState.timer);
+        wsState.timer = null;
       }
       if (wsRef.current) {
         try { wsRef.current.close(); } catch {}
@@ -554,11 +609,13 @@ export const MeetingSessionProvider = ({ children }) => {
       resetMeetingState,
       startRecording,
       stopRecording,
+      stopRecordingSilently,
       appendLiveTranscriptSegment,
       setTranscriptionComplete,
       setSummaryComplete,
       setIdle,
       connectSessionEvents,
+      disconnectSessionEvents,
       handleSessionEvent,
       addNote,
       addLocalTranscriptSegment

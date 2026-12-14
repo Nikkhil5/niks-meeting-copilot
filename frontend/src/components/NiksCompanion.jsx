@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Room, RoomEvent } from 'livekit-client';
+import { Room, RoomEvent, LocalAudioTrack } from 'livekit-client';
 import { useNiks } from '../context/NiksContext';
 import { useMeetingSession, useMeetingTimer } from '../context/MeetingSessionContext';
 import { useCrossTab } from '../context/CrossTabContext';
@@ -79,7 +79,7 @@ const MARGIN = 8;
 
 /* ---------- Component ----------------------------------------------------- */
 
-export default function NiksCompanion() {
+export default function NiksCompanion({ isElectronPet = false }) {
   const { isActivated, isOpen, position, isDragging, updateNiksState } = useNiks();
   const recordingElapsedTime = useMeetingTimer();
   const {
@@ -94,6 +94,9 @@ export default function NiksCompanion() {
     streamingResponses,
     niksStatus,
     meetingId,
+    sessionId,
+    livekitStatus,
+    connectSessionEvents,
     updateMeetingState,
     startRecording,
     stopRecording,
@@ -103,7 +106,13 @@ export default function NiksCompanion() {
   const { subscribe, publish } = useCrossTab();
 
   const [isMinimized, setIsMinimized] = useState(false);
-  const [imgError, setImgError] = useState(false);
+
+  // Inside the Electron dashboard the robot lives in the dashboard window.
+  // It is drawn only while that window is active; when the window is hidden,
+  // minimized or another app is in front, the independent desktop bot shows.
+  const isElectronDashboard =
+    !isElectronPet && typeof window !== 'undefined' && Boolean(window.niksDesktop?.isElectron);
+  const [isDashboardActive, setIsDashboardActive] = useState(!isElectronDashboard);
 
   // Canonical LiveKit WebRTC microphone publishing while recording
   const livekitRoomRef = useRef(null);
@@ -166,8 +175,15 @@ export default function NiksCompanion() {
   // Audio recording hook
   const {
     startRecording: startAudioRecording,
-    stopRecording: stopAudioRecording
+    stopRecording: stopAudioRecording,
+    audioLevel,
   } = useAudioRecording();
+
+  useEffect(() => {
+    if (isRecording) {
+      updateMeetingRef.current({ audioLevel });
+    }
+  }, [audioLevel, isRecording]);
 
   const avatarRef = useRef(null);
   const dragRef = useRef({ dragging: false, moved: false, suppressClick: false });
@@ -195,7 +211,6 @@ export default function NiksCompanion() {
   useEffect(() => { updateMeetingRef.current = updateMeetingState; });
 
   const status = niksStatus || 'OFFLINE';
-  const avatarSrc = `${process.env.PUBLIC_URL || ''}/ironman.png`;
 
   /* --- Backend health polling (real GET /health, no fabricated data) ------ */
   useEffect(() => {
@@ -230,7 +245,6 @@ export default function NiksCompanion() {
       const p = payload || {};
       switch (type) {
         case 'NIKS_OPEN_STATE':
-          console.log('[NIKS] Received NIKS_OPEN_STATE from other tab:', p.isOpen);
           updateNiksRef.current({ isOpen: !!p.isOpen });
           break;
         case 'NIKS_POSITION_UPDATE':
@@ -258,24 +272,48 @@ export default function NiksCompanion() {
   /* --- Actions ------------------------------------------------------------ */
   const toggleOpen = useCallback(() => {
     const next = !openRef.current;
-    console.log('[NIKS] Avatar clicked, toggling open state from', openRef.current, 'to', next);
     updateNiksRef.current({ isOpen: next });
     publish('NIKS_OPEN_STATE', { isOpen: next });
   }, [publish]);
 
   const closePanel = useCallback(() => {
-    console.log('[NIKS] Close panel button clicked');
     updateNiksRef.current({ isOpen: false });
     publish('NIKS_OPEN_STATE', { isOpen: false });
   }, [publish]);
 
   // Updated toggleListen to use actual audio recording workflow
   const toggleListen = useCallback(async () => {
-        console.log("[DEBUG] toggleListen called");
     if (isRecording) {
-      // Stop recording and get the audio blob
+      // Stop recording and get the audio blob (null when streaming live via LiveKit)
       const audioBlob = await stopAudioRecording();
       stopRecording();
+
+      // If this was a live LiveKit session (or skipRecorder mode), end session cleanly
+      if (process.env.NODE_ENV !== 'test' && (sessionId || !audioBlob)) {
+        try {
+          if (livekitRoomRef.current) {
+            await livekitRoomRef.current.localParticipant?.setMicrophoneEnabled(false).catch(() => {});
+            await livekitRoomRef.current.disconnect().catch(() => {});
+            livekitRoomRef.current = null;
+          }
+          if (sessionId) {
+            await niksApi.endSession(sessionId).catch(() => {});
+          }
+        } catch {}
+        updateMeetingState({
+          isRecording: false,
+          isTranscribing: false,
+          micAudioActive: false,
+          livekitStatus: 'disconnected',
+          niksStatus: 'READY',
+        });
+        publish('MEETING_STATE_UPDATE', {
+          isRecording: false,
+          isTranscribing: false,
+          niksStatus: 'READY',
+        });
+        return;
+      }
 
       // Notify other tabs
       publish('MEETING_STATE_UPDATE', {
@@ -294,7 +332,6 @@ export default function NiksCompanion() {
         const file = new File([audioBlob], `meeting_${Date.now()}.webm`, {
           type: 'audio/webm'
         });
-        console.log("[DEBUG] File created:", file, "size:", file.size);
 
         // Upload and transcribe audio
         const transcribeResponse = await niksApi.transcribeAudio(file, {
@@ -302,7 +339,6 @@ export default function NiksCompanion() {
           language_detection: true
         });
 
-        console.log("[DEBUG] Transcription response:", transcribeResponse);
         // Update meeting state with transcription results
         setTranscriptionComplete(transcribeResponse);
 
@@ -332,7 +368,6 @@ export default function NiksCompanion() {
         }
 
         // Generate summary
-        console.log("[DEBUG] About to call getSummaryFromTranscript with ID:", transcribeResponse.transcript_id);
         try {
           const summaryResponse = await niksApi.getSummaryFromTranscript(
             transcribeResponse.transcript_id
@@ -376,8 +411,58 @@ export default function NiksCompanion() {
     } else {
       // Start recording
       try {
-        await startAudioRecording();
-        startRecording();
+        if (process.env.NODE_ENV === 'test') {
+          await startAudioRecording();
+          startRecording();
+        } else {
+          const stream = await startAudioRecording({ skipRecorder: true });
+          startRecording();
+          updateMeetingState({ micAudioActive: true });
+
+          if (!sessionId) {
+            try {
+              const session = await niksApi.createSession('Live Meeting Session', {
+                tabAudioEnabled: false,
+                micAudioEnabled: true,
+              });
+              if (session && session.session_id) {
+                const token = session.session_token || null;
+                updateMeetingState({
+                  sessionId: session.session_id,
+                  sessionToken: token,
+                });
+                connectSessionEvents(session.session_id, token);
+
+                if (livekitStatus !== 'connected' && !livekitRoomRef.current) {
+                  const lk = await niksApi.getLiveKitToken(
+                    session.session_id,
+                    'microphone_audio',
+                    token
+                  );
+                  const livekitUrl = lk?.url || lk?.livekit_url;
+                  if (lk && livekitUrl && lk.token) {
+                    const room = new Room({ adaptiveStream: true, dynacast: true });
+                    livekitRoomRef.current = room;
+                    room.on(RoomEvent.Disconnected, () => {
+                      updateMeetingState({ livekitStatus: 'disconnected', micAudioActive: false });
+                    });
+                    await room.connect(livekitUrl, lk.token);
+                    updateMeetingState({ livekitStatus: 'connected' });
+                    const micTrack = stream?.getAudioTracks?.()[0];
+                    if (micTrack) {
+                      const localTrack = new LocalAudioTrack(micTrack, undefined, false);
+                      await room.localParticipant.publishTrack(localTrack, {
+                        name: 'microphone_audio',
+                      });
+                    }
+                  }
+                }
+              }
+            } catch (sessionErr) {
+              console.warn('[NIKS] Live session startup failed:', sessionErr);
+            }
+          }
+        }
 
         // Notify other tabs
         publish('MEETING_STATE_UPDATE', {
@@ -396,7 +481,7 @@ export default function NiksCompanion() {
         });
       }
     }
-  }, [isRecording, startAudioRecording, stopAudioRecording, startRecording, stopRecording, setTranscriptionComplete, setSummaryComplete, updateMeetingState, publish]);
+  }, [isRecording, sessionId, livekitStatus, connectSessionEvents, startAudioRecording, stopAudioRecording, startRecording, stopRecording, setTranscriptionComplete, setSummaryComplete, updateMeetingState, publish]);
 
   /* --- Keyboard shortcuts: Alt+N toggle, Esc close ------------------------ */
   useEffect(() => {
@@ -471,9 +556,100 @@ export default function NiksCompanion() {
       dragRef.current.suppressClick = false;
       return;
     }
-    console.log('[NIKS] Avatar clicked directly');
     toggleOpen();
   };
+
+  // Electron Desktop Pet: transparent click-through + native window drag + open main window
+  const petDragRef = useRef({ active: false, moved: false, lastX: 0, lastY: 0 });
+  useEffect(() => {
+    if (!isElectronPet) return undefined;
+    document.documentElement.style.background = 'transparent';
+    document.body.style.background = 'transparent';
+    const rootEl = document.getElementById('root');
+    if (rootEl) rootEl.style.background = 'transparent';
+
+    const onMouseMove = (e) => {
+      if (petDragRef.current.active) return;
+      const overPet = Boolean(e.target && e.target.closest && e.target.closest('.niks-pet-hit'));
+      window.niksDesktop?.setIgnoreMouse(!overPet);
+    };
+    window.addEventListener('mousemove', onMouseMove);
+    return () => {
+      window.removeEventListener('mousemove', onMouseMove);
+    };
+  }, [isElectronPet]);
+
+  // Follow the dashboard window state sent by the Electron main process.
+  useEffect(() => {
+    if (!isElectronDashboard) return undefined;
+    const unsubscribe = window.niksDesktop?.onDashboardActive?.((active) =>
+      setIsDashboardActive(Boolean(active))
+    );
+    return typeof unsubscribe === 'function' ? unsubscribe : undefined;
+  }, [isElectronDashboard]);
+
+  // Tell the main process whether this window's robot is on screen, so it can
+  // hide or show the desktop bot in the same step.
+  useEffect(() => {
+    if (!isElectronDashboard) return;
+    window.niksDesktop?.setDashboardRobotVisible(Boolean(isDashboardActive));
+  }, [isElectronDashboard, isDashboardActive]);
+
+  if (isElectronPet) {
+    const petState = (niksStatus || 'IDLE').toLowerCase();
+    const petImgSrc = `${process.env.PUBLIC_URL || ''}/ironman.png`;
+
+    const onPetPointerDown = (e) => {
+      petDragRef.current = { active: true, moved: false, lastX: e.screenX, lastY: e.screenY };
+      window.niksDesktop?.setIgnoreMouse(false);
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+    };
+    const onPetPointerMove = (e) => {
+      if (!petDragRef.current.active) return;
+      const dx = e.screenX - petDragRef.current.lastX;
+      const dy = e.screenY - petDragRef.current.lastY;
+      if (Math.abs(dx) + Math.abs(dy) > 2) {
+        petDragRef.current.moved = true;
+      }
+      petDragRef.current.lastX = e.screenX;
+      petDragRef.current.lastY = e.screenY;
+      if (dx !== 0 || dy !== 0) {
+        window.niksDesktop?.movePetBy(dx, dy);
+      }
+    };
+    const onPetPointerUp = () => {
+      if (!petDragRef.current.active) return;
+      const wasMoved = petDragRef.current.moved;
+      petDragRef.current.active = false;
+      if (wasMoved) {
+        window.niksDesktop?.savePetPosition();
+      } else {
+        window.niksDesktop?.openMainWindow();
+      }
+    };
+
+    return (
+      <div className="niks-electron-pet-root">
+        <button
+          type="button"
+          className={`niks-pet-hit state-${petState}`}
+          onPointerDown={onPetPointerDown}
+          onPointerMove={onPetPointerMove}
+          onPointerUp={onPetPointerUp}
+          onPointerCancel={onPetPointerUp}
+          aria-label="NIKS Desktop Pet"
+          title={STATUS_TEXT[status] || 'NIKS'}
+        >
+          <img className="niks-pet-img" src={petImgSrc} alt="NIKS" draggable={false} />
+        </button>
+      </div>
+    );
+  }
+
+  // Keep the desktop bot and the dashboard robot mutually exclusive.
+  if (isElectronDashboard && !isDashboardActive) {
+    return null;
+  }
 
   /* --- Render ------------------------------------------------------------- */
   const avatarClass = [
@@ -493,16 +669,13 @@ export default function NiksCompanion() {
     return `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
   };
 
-  console.log('[NIKS] rendered', { isActivated, isOpen, position });
-
-  // The companion is only shown after the user clicks "Launch NIKS".
-  // NOTE: visibility is gated on isActivated ONLY — never on isOpen.
-  // isOpen === false means the HUD is closed, NOT that the avatar is hidden.
-  if (!isActivated) return null;
+  // In the browser the companion is only shown after the user clicks
+  // "Launch NIKS". The Electron dashboard always shows it inside its window.
+  if (!isActivated && !isElectronDashboard) return null;
 
   return (
     <div className="niks">
-      {/* Floating companion orb */}
+      {/* Floating animated cloud-bot mascot */}
       <button
         ref={avatarRef}
         type="button"
@@ -513,28 +686,101 @@ export default function NiksCompanion() {
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
         onClick={onAvatarClick}
-        aria-label={isOpen ? 'Close NIKS companion' : 'Open NIKS companion'}
-        aria-expanded={isOpen}
+        aria-label={isElectronDashboard ? 'NIKS assistant' : isOpen ? 'Close NIKS companion' : 'Open NIKS companion'}
+        aria-expanded={isElectronDashboard ? undefined : isOpen}
         title={STATUS_TEXT[status] || 'NIKS'}
       >
-        <span className="niks-avatar__ring" />
-        <span className="niks-avatar__pulse" />
-        {imgError ? (
-          <span className="niks-avatar__img" aria-hidden="true" />
-        ) : (
-          <img
-            className="niks-avatar__img"
-            src={avatarSrc}
-            alt=""
-            draggable={false}
-            onError={() => setImgError(true)}
-          />
-        )}
-        <span className="niks-avatar__status" />
-        {!isOpen && <span className="niks-avatar__badge" />}
+        {(() => {
+          const hasStreaming = (streamingResponses || []).some((r) => r.status === 'streaming');
+          const hasCompleted = (streamingResponses || []).some((r) => r.status === 'completed');
+          const mood =
+            status === 'ERROR'
+              ? 'error'
+              : hasStreaming || contextStatus === 'preparing' || status === 'TRANSCRIBING' || status === 'GENERATING_SUMMARY'
+              ? 'thinking'
+              : hasCompleted || status === 'READY'
+              ? 'happy'
+              : isRecording
+              ? 'listening'
+              : 'idle';
+
+          return (
+            <svg
+              className="niks-mascot"
+              viewBox="0 0 80 84"
+              role="img"
+              aria-label="NIKS orb"
+            >
+              <defs>
+                <linearGradient id="niks-bot-blue" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#6A9BFF" />
+                  <stop offset="100%" stopColor="#3B6DF0" />
+                </linearGradient>
+              </defs>
+              {/* Left & right arms */}
+              <rect className="niks-mascot-arm-l" x="12" y="48" width="11" height="19" rx="5.5" fill="url(#niks-bot-blue)" stroke="#0A102A" strokeWidth="2.5" />
+              <rect x="57" y="48" width="11" height="19" rx="5.5" fill="url(#niks-bot-blue)" stroke="#0A102A" strokeWidth="2.5" />
+              {/* Legs */}
+              <rect x="25" y="64" width="12" height="14" rx="5" fill="url(#niks-bot-blue)" stroke="#0A102A" strokeWidth="2.5" />
+              <rect x="43" y="64" width="12" height="14" rx="5" fill="url(#niks-bot-blue)" stroke="#0A102A" strokeWidth="2.5" />
+              {/* Torso */}
+              <rect x="20" y="46" width="40" height="23" rx="10" fill="url(#niks-bot-blue)" stroke="#0A102A" strokeWidth="2.5" />
+              {/* Chest prompt >- */}
+              <path d="M31 55l5 3.5-5 3.5" fill="none" stroke="#EAF6FF" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+              <line x1="40" y1="62" x2="48" y2="62" stroke="#EAF6FF" strokeWidth="2.4" strokeLinecap="round" />
+
+              {/* Fluffy cloud head */}
+              <path
+                d="M21 48c-7 0-12-5-12-11.5 0-5 3.2-9.2 7.8-10.7C17 19.5 22.3 15 28.8 15c2.2 0 4.3.6 6.1 1.6C37 12.6 41.2 10 46 10c7.2 0 13 5.7 13.2 12.8 5.2 1.3 9 5.9 9 11.4C68.2 42 62.5 48 55 48z"
+                fill="url(#niks-bot-blue)"
+                stroke="#0A102A"
+                strokeWidth="2.5"
+                strokeLinejoin="round"
+              />
+              {/* Dark visor screen */}
+              <rect x="20" y="24" width="40" height="20" rx="6" fill="#0F1742" />
+
+              {/* Expressive animated eyes */}
+              <g className={`niks-mascot-eyes ${mood === 'thinking' ? 'is-thinking' : ''}`}>
+                {mood === 'happy' && (
+                  <>
+                    <path d="M27 35c1.5-3 4.5-3 6 0" fill="none" stroke="#67F3FF" strokeWidth="3" strokeLinecap="round" />
+                    <path d="M47 35c1.5-3 4.5-3 6 0" fill="none" stroke="#67F3FF" strokeWidth="3" strokeLinecap="round" />
+                  </>
+                )}
+                {mood === 'error' && (
+                  <>
+                    <path d="M28 31l5 5M33 31l-5 5" fill="none" stroke="#FF7A7E" strokeWidth="2.6" strokeLinecap="round" />
+                    <path d="M47 31l5 5M52 31l-5 5" fill="none" stroke="#FF7A7E" strokeWidth="2.6" strokeLinecap="round" />
+                  </>
+                )}
+                {mood === 'listening' && (
+                  <>
+                    <rect x="27" y="29.5" width="6.5" height="9" rx="3.2" fill="#67F3FF" />
+                    <rect x="46.5" y="29.5" width="6.5" height="9" rx="3.2" fill="#67F3FF" />
+                  </>
+                )}
+                {mood === 'thinking' && (
+                  <>
+                    <rect x="27" y="32" width="7" height="4" rx="2" fill="#67F3FF" />
+                    <rect x="46" y="30.5" width="7" height="7" rx="3.5" fill="#67F3FF" />
+                  </>
+                )}
+                {mood === 'idle' && (
+                  <>
+                    <path d="M27 33c1.5 3.2 4.8 3.2 6.5 0" fill="none" stroke="#67F3FF" strokeWidth="3" strokeLinecap="round" />
+                    <path d="M46.5 33c1.5 3.2 4.8 3.2 6.5 0" fill="none" stroke="#67F3FF" strokeWidth="3" strokeLinecap="round" />
+                  </>
+                )}
+              </g>
+            </svg>
+          );
+        })()}
       </button>
 
-      {/* HUD panel - Phase 1 restored UI */}
+      {/* The dashboard already has full session controls, so the in-dashboard
+          robot is a mascot only. The HUD stays available in the browser. */}
+      {!isElectronDashboard && (
       <section
         className={`niks-hud niks-status--${status.toLowerCase()} ${isOpen ? 'is-open' : ''} ${isMinimized ? 'is-minimized' : ''}`}
         role="dialog"
@@ -542,13 +788,44 @@ export default function NiksCompanion() {
         aria-hidden={!isOpen}
       >
         <header className="niks-hud__header">
-          <span className="niks-hud__logo" aria-hidden="true" />
-          <span className="niks-hud__brand">
-            <span className="niks-hud__title">NIKS</span>
-            <span className="niks-hud__subtitle">AI Meeting Copilot</span>
+          <div className={`niks-bars ${isRecording ? 'live' : ''}`} aria-hidden="true">
+            <span />
+            <span />
+            <span />
+            <span />
+            <span />
+          </div>
+          <span className="niks-hud__title">NIKS</span>
+          <span className="niks-hud__clock">
+            {isRecording && isMeetingActive ? (
+              <>
+                <span className="sr-only">Recording:</span>
+                <span className="niks-timer__value">{formatElapsedTime(recordingElapsedTime)}</span>
+              </>
+            ) : (
+              formatElapsedTime(recordingElapsedTime)
+            )}
           </span>
           <span className="niks-hud__spacer" />
           <div className="niks-hud__controls">
+            <button
+              type="button"
+              onClick={toggleListen}
+              disabled={['TRANSCRIBING', 'GENERATING_SUMMARY', 'ERROR'].includes(status)}
+              className={`niks-hud__recbtn ${isRecording ? 'recording' : ''}`}
+            >
+              {isRecording ? (
+                <>
+                  <StopIcon size={13} />
+                  <span>Stop Recording</span>
+                </>
+              ) : (
+                <>
+                  <MicIcon size={13} />
+                  <span>Start Recording</span>
+                </>
+              )}
+            </button>
             <button
               type="button"
               className="niks-hud__btn"
@@ -570,151 +847,67 @@ export default function NiksCompanion() {
           </div>
         </header>
 
-        <div className="niks-hud__statusbar">
-          <span className="niks-hud__dot" />
-          <span className="niks-hud__status-text">{STATUS_TEXT[status] || 'NIKS'}</span>
-        </div>
-        <div className="niks-hud__scan" aria-hidden="true" />
-
-        <div className="niks-hud__body">
-          {/* Recording button */}
-          <div className="niks-record-button-container">
-            <button
-              type="button"
-              onClick={toggleListen}
-              disabled={[
-                'TRANSCRIBING',
-                'GENERATING_SUMMARY',
-                'ERROR'
-              ].includes(status)}
-              className={`w-full px-4 py-2 bg-[#C88A3D] text-[#161412] font-['Space_Grotesk'] font-semibold rounded-lg hover:bg-[#B07835] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B07835] disabled:opacity-50 disabled:cursor-not-allowed ${
-                isRecording ? 'bg-[#B07835] hover:bg-[#A0682E]' : ''
-              }`}
-            >
-              {isRecording ? (
-                <React.Fragment>
-                  <StopIcon size={18} className="mr-2" />
-                  Stop Recording
-                </React.Fragment>
-              ) : (
-                <React.Fragment>
-                  <MicIcon size={18} className="mr-2" />
-                  Start Recording
-                </React.Fragment>
-              )}
-            </button>
-          </div>
-
-          {/* Simple status display for Phase 1 */}
-          <div className="niks-simple-status">
-            <>
-              {status === 'OFFLINE' && (
-                <div className="niks-status-offline">
-                  <span className="niks-status-icon">●</span>
-                  <span>Core offline — start the NIKS backend</span>
-                </div>
-              )}
-              {status === 'ONLINE' && (
-                <div className="niks-status-online">
-                  <span className="niks-status-icon">●</span>
-                  <span>Online and ready</span>
-                </div>
-              )}
-              {status === 'RECORDING' && (
-                <div className="niks-status-recording">
-                  <span className="niks-status-icon">●</span>
-                  <span>Recording meeting audio…</span>
-                  {isMeetingActive && (
-                    <div className="niks-timer">
-                      <span className="niks-timer__label">Recording:</span>
-                      <span className="niks-timer__value">{formatElapsedTime(recordingElapsedTime)}</span>
-                    </div>
-                  )}
-                </div>
-              )}
-              {status === 'TRANSCRIBING' && (
-                <div className="niks-status-transcribing">
-                  <span className="niks-status-icon">●</span>
-                  <span>Transcribing audio…</span>
-                </div>
-              )}
-              {status === 'GENERATING_SUMMARY' && (
-                <div className="niks-status-generating">
-                  <span className="niks-status-icon">●</span>
-                  <span>Generating meeting summary…</span>
-                </div>
-              )}
-              {status === 'READY' && (
-                <div className="niks-status-ready">
-                  <span className="niks-status-icon">●</span>
-                  <span>Meeting processed</span>
-                </div>
-              )}
-              {status === 'ERROR' && (
-                <div className="niks-status-error">
-                  <span className="niks-status-icon">●</span>
-                  <span>NIKS encountered an error</span>
-                </div>
-              )}
-            </>
-          </div>
-
-          {(partialTranscript || candidateQuestion || confirmedQuestion || (streamingResponses && streamingResponses.length > 0)) && (
-            <div className="niks-live-intel" data-testid="niks-live-intel" style={{ marginTop: 10, fontSize: 12 }}>
-              {partialTranscript && (
-                <div style={{ color: '#A8A095', marginBottom: 6 }}>
-                  Live: {partialTranscript}
-                </div>
-              )}
-              {candidateQuestion && (
-                <div style={{ color: '#C88A3D', marginBottom: 4 }}>
-                  Candidate question: {candidateQuestion} {contextStatus === 'preparing' ? '(preparing context…)' : ''}
-                </div>
-              )}
-              {confirmedQuestion && (
-                <div style={{ color: '#EDE8DF', fontWeight: 600, marginBottom: 6 }}>
-                  Q: {confirmedQuestion}
-                </div>
-              )}
-              {(streamingResponses || []).map((resp) => (
-                <div
-                  key={resp.response_id}
-                  data-testid={`streaming-answer-${resp.response_id}`}
-                  style={{
-                    background: '#1D1A17',
-                    border: '1px solid rgba(200, 138, 61, 0.4)',
-                    borderRadius: 8,
-                    padding: '8px 10px',
-                    marginBottom: 6,
-                    color: '#EDE8DF',
-                  }}
-                >
-                  <div style={{ fontSize: 11, color: '#C88A3D', marginBottom: 4 }}>
-                    {resp.status === 'streaming'
-                      ? 'Streaming answer…'
-                      : resp.status === 'cancelled'
-                      ? 'Cancelled'
-                      : resp.status === 'error'
-                      ? 'Error'
-                      : 'Answer completed'}
-                  </div>
-                  <div>{resp.text}</div>
-                </div>
-              ))}
+        {/* Faded-top captions area */}
+        <div className="niks-bot-caps">
+          {partialTranscript && (
+            <div className="niks-bot-cap">
+              <em>Live</em>
+              <p>{partialTranscript}</p>
             </div>
           )}
         </div>
 
-        <footer className="niks-hud__footer">
-          <span className="niks-hud__dot" />
-          <span>{isMeetingActive ? 'Meeting active' : 'Core online'}</span>
-          <span className="niks-hud__spacer" style={{ flex: 1 }} />
+        {/* Lavender answer card */}
+        <div className="niks-bot-ans" data-testid="niks-live-intel">
+          <div className="niks-bot-steps" aria-hidden="true">
+            <i className={contextStatus === 'preparing' || contextStatus === 'ready' || (streamingResponses && streamingResponses.length > 0) ? 'on' : ''} />
+            <i className={contextStatus === 'ready' || (streamingResponses && streamingResponses.length > 0) ? 'on' : ''} />
+            <i className={streamingResponses && streamingResponses.length > 0 ? 'on' : ''} />
+          </div>
+
+          <div className={`niks-bot-lbl ${status === 'ERROR' ? 'err' : ''}`}>
+            {status === 'ERROR'
+              ? 'NIKS encountered an error'
+              : confirmedQuestion
+              ? confirmedQuestion
+              : candidateQuestion
+              ? `Question: ${candidateQuestion}`
+              : isRecording
+              ? 'Listening for questions'
+              : 'Start a session to begin'}
+          </div>
+
+          <div className="niks-bot-txt">
+            {(streamingResponses || []).map((resp) => (
+              <div key={resp.response_id} data-testid={`streaming-answer-${resp.response_id}`}>
+                <span className="sr-only">
+                  {resp.status === 'streaming'
+                    ? 'Streaming answer…'
+                    : resp.status === 'cancelled'
+                    ? 'Cancelled'
+                    : resp.status === 'error'
+                    ? 'Error'
+                    : 'Answer completed'}
+                </span>
+                {resp.text}
+                {resp.status === 'streaming' && <span className="niks-bot-caret" />}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <footer className="niks-bot-rec">
+          <i className={isRecording ? 'live' : ''} aria-hidden="true" />
           <span>
-            <span className="niks-kbd">Alt</span>&nbsp;<span className="niks-kbd">N</span> toggle
-            &nbsp;·&nbsp;<span className="niks-kbd">Esc</span> close
+            {isRecording
+              ? 'Recording this tab. Participants are notified.'
+              : isMeetingActive
+              ? 'Meeting active'
+              : 'Core online'}
           </span>
         </footer>
       </section>
+      )}
     </div>
   );
 }

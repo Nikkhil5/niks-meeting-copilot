@@ -6,7 +6,7 @@ export default function WaveformBar({ audioLevel = 0, isRecording = false, isPau
   const mode = isPaused ? 'paused' : isRecording ? 'live' : 'idle';
 
   useEffect(() => {
-    levelRef.current = mode === 'live' ? Math.max(0.08, Math.min(1, audioLevel)) : 0.05;
+    levelRef.current = mode === 'live' ? Math.max(0.22, Math.min(1, audioLevel)) : 0.05;
   }, [audioLevel, mode]);
 
   useEffect(() => {

@@ -61,63 +61,36 @@
       }
     }
     .niks-orb {
-      width:64px;
-      height:64px;
-      border-radius:50%;
-      border:1px solid color-mix(in srgb, var(--text) 14%, transparent);
+      width:72px;
+      height:76px;
+      border:0;
+      padding:0;
+      background:transparent;
       display:grid;
       place-items:center;
       position:relative;
       cursor:grab;
-      background:color-mix(in srgb, var(--panel) 84%, transparent);
-      -webkit-backdrop-filter:blur(24px) saturate(1.5);
-      backdrop-filter:blur(24px) saturate(1.5);
-      box-shadow:0 18px 40px -12px color-mix(in srgb, var(--c) 70%, transparent);
-      transition:transform .2s ease, box-shadow .3s ease;
+      filter:drop-shadow(0 12px 22px rgba(24,52,140,.28));
+      transition:transform .2s ease, filter .3s ease;
+      animation:niks-bot-float 3.4s ease-in-out infinite;
     }
-    .niks-orb:active { cursor:grabbing; transform:scale(.96); }
-    .niks-orb::before {
-      content:"";
-      position:absolute;
-      inset:-3px;
-      border-radius:50%;
-      background:conic-gradient(from 0deg, var(--c), transparent 55%, var(--c));
-      animation:niks-orb-spin 3s linear infinite;
-      z-index:-1;
-      opacity:.9;
-    }
-    .niks-orb::after {
-      content:"";
-      position:absolute;
-      inset:0;
-      border-radius:50%;
-      background:var(--panel);
-      z-index:-1;
-    }
-    @keyframes niks-orb-spin { to { transform:rotate(360deg); } }
+    .niks-orb:hover { transform:translateY(-2px) scale(1.04); }
+    .niks-orb:active { cursor:grabbing; transform:scale(.95); }
+    .niks-orb.live { filter:drop-shadow(0 12px 24px rgba(101,84,232,.45)); }
+    @keyframes niks-bot-float { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-4px)} }
 
-    .niks-orb-bars {
-      display:flex;
-      align-items:center;
-      gap:3px;
-      height:24px;
+    .niks-mascot { width:72px; height:76px; display:block; overflow:visible; }
+    .niks-mascot-eyes {
+      transform-box:fill-box;
+      transform-origin:center;
+      animation:niks-eye-blink 4.2s ease-in-out infinite;
     }
-    .niks-orb-bars span {
-      width:3px;
-      height:6px;
-      border-radius:3px;
-      background:var(--c);
-      transition:background .3s;
+    @keyframes niks-eye-blink {
+      0%,44%,48%,92%,96%,100% { transform:scaleY(1); }
+      46%,94% { transform:scaleY(.12); }
     }
-    .niks-orb.live .niks-orb-bars span:nth-child(1) { animation:niks-orb-eq 1.05s ease-in-out infinite 0s; }
-    .niks-orb.live .niks-orb-bars span:nth-child(2) { animation:niks-orb-eq 1.05s ease-in-out infinite .18s; }
-    .niks-orb.live .niks-orb-bars span:nth-child(3) { animation:niks-orb-eq 1.05s ease-in-out infinite .34s; }
-    .niks-orb.live .niks-orb-bars span:nth-child(4) { animation:niks-orb-eq 1.05s ease-in-out infinite .22s; }
-    .niks-orb.live .niks-orb-bars span:nth-child(5) { animation:niks-orb-eq 1.05s ease-in-out infinite .40s; }
-    @keyframes niks-orb-eq {
-      0%, 100% { height:6px; }
-      50% { height:20px; }
-    }
+    .niks-mascot-eyes.is-thinking { animation:niks-eye-think 1.3s ease-in-out infinite; }
+    @keyframes niks-eye-think { 0%,100%{transform:translateX(-1.5px)} 50%{transform:translateX(1.5px)} }
 
     .niks-badge {
       position:absolute;
@@ -170,7 +143,28 @@
   orb.className = "niks-orb";
   orb.type = "button";
   orb.setAttribute("aria-label", "Open NIKS Companion");
-  orb.innerHTML = '<div class="niks-orb-bars"><span></span><span></span><span></span><span></span><span></span></div>';
+  orb.innerHTML = `
+    <svg class="niks-mascot" viewBox="0 0 80 84" aria-hidden="true">
+      <defs>
+        <linearGradient id="niks-ext-blue" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#6A9BFF"/>
+          <stop offset="100%" stop-color="#3B6DF0"/>
+        </linearGradient>
+      </defs>
+      <rect x="12" y="48" width="11" height="19" rx="5.5" fill="url(#niks-ext-blue)" stroke="#0A102A" stroke-width="2.5"/>
+      <rect x="57" y="48" width="11" height="19" rx="5.5" fill="url(#niks-ext-blue)" stroke="#0A102A" stroke-width="2.5"/>
+      <rect x="25" y="64" width="12" height="14" rx="5" fill="url(#niks-ext-blue)" stroke="#0A102A" stroke-width="2.5"/>
+      <rect x="43" y="64" width="12" height="14" rx="5" fill="url(#niks-ext-blue)" stroke="#0A102A" stroke-width="2.5"/>
+      <rect x="20" y="46" width="40" height="23" rx="10" fill="url(#niks-ext-blue)" stroke="#0A102A" stroke-width="2.5"/>
+      <path d="M31 55l5 3.5-5 3.5" fill="none" stroke="#EAF6FF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+      <line x1="40" y1="62" x2="48" y2="62" stroke="#EAF6FF" stroke-width="2.4" stroke-linecap="round"/>
+      <path d="M21 48c-7 0-12-5-12-11.5 0-5 3.2-9.2 7.8-10.7C17 19.5 22.3 15 28.8 15c2.2 0 4.3.6 6.1 1.6C37 12.6 41.2 10 46 10c7.2 0 13 5.7 13.2 12.8 5.2 1.3 9 5.9 9 11.4C68.2 42 62.5 48 55 48z" fill="url(#niks-ext-blue)" stroke="#0A102A" stroke-width="2.5" stroke-linejoin="round"/>
+      <rect x="20" y="24" width="40" height="20" rx="6" fill="#0F1742"/>
+      <g class="niks-mascot-eyes" data-role="eyes">
+        <path d="M27 33c1.5 3.2 4.8 3.2 6.5 0" fill="none" stroke="#67F3FF" stroke-width="3" stroke-linecap="round"/>
+        <path d="M46.5 33c1.5 3.2 4.8 3.2 6.5 0" fill="none" stroke="#67F3FF" stroke-width="3" stroke-linecap="round"/>
+      </g>
+    </svg>`;
   bot.appendChild(orb);
 
   const panelWrap = document.createElement("div");
@@ -372,6 +366,31 @@
     }
     bot.style.setProperty("--c", orbColor);
     orb.classList.toggle("live", isLive);
+
+    const eyesEl = orb.querySelector('[data-role="eyes"]');
+    if (eyesEl) {
+      const mood = currentState.error || ansStatus === "error"
+        ? "error"
+        : ansStatus === "streaming" || currentState.contextStatus === "preparing"
+        ? "thinking"
+        : ansStatus === "completed"
+        ? "happy"
+        : isLive
+        ? "listening"
+        : "idle";
+      eyesEl.classList.toggle("is-thinking", mood === "thinking");
+      if (mood === "happy") {
+        eyesEl.innerHTML = '<path d="M27 35c1.5-3 4.5-3 6 0" fill="none" stroke="#67F3FF" stroke-width="3" stroke-linecap="round"/><path d="M47 35c1.5-3 4.5-3 6 0" fill="none" stroke="#67F3FF" stroke-width="3" stroke-linecap="round"/>';
+      } else if (mood === "error") {
+        eyesEl.innerHTML = '<path d="M28 31l5 5M33 31l-5 5" fill="none" stroke="#FF7A7E" stroke-width="2.6" stroke-linecap="round"/><path d="M47 31l5 5M52 31l-5 5" fill="none" stroke="#FF7A7E" stroke-width="2.6" stroke-linecap="round"/>';
+      } else if (mood === "listening") {
+        eyesEl.innerHTML = '<rect x="27" y="29.5" width="6.5" height="9" rx="3.2" fill="#67F3FF"/><rect x="46.5" y="29.5" width="6.5" height="9" rx="3.2" fill="#67F3FF"/>';
+      } else if (mood === "thinking") {
+        eyesEl.innerHTML = '<rect x="27" y="32" width="7" height="4" rx="2" fill="#67F3FF"/><rect x="46" y="30.5" width="7" height="7" rx="3.5" fill="#67F3FF"/>';
+      } else {
+        eyesEl.innerHTML = '<path d="M27 33c1.5 3.2 4.8 3.2 6.5 0" fill="none" stroke="#67F3FF" stroke-width="3" stroke-linecap="round"/><path d="M46.5 33c1.5 3.2 4.8 3.2 6.5 0" fill="none" stroke="#67F3FF" stroke-width="3" stroke-linecap="round"/>';
+      }
+    }
 
     // Show "Answer ready" badge on orb when a new answer completes while minimized
     const showBadge = !isExpanded && ansStatus === "completed" && badgeDismissedForResponseId !== respId;

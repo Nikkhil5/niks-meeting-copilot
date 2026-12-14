@@ -17,7 +17,9 @@
     "start": "react-scripts start",
     "build": "react-scripts build",
     "test": "react-scripts test",
-    "eject": "react-scripts eject"
+    "eject": "react-scripts eject",
+    "electron:dev": "concurrently -k \"BROWSER=none npm start\" \"wait-on http://localhost:3000 && ELECTRON_START_URL=http://localhost:3000 npm --prefix ../desktop start\"",
+    "electron:build": "npm run build && npm --prefix ../desktop run build:win"
   },
   "eslintConfig": {
     "extends": [
@@ -39,7 +41,9 @@
   },
   "devDependencies": {
     "autoprefixer": "^10.4.7",
+    "concurrently": "^10.1.0",
     "postcss": "^8.4.14",
-    "tailwindcss": "^3.1.4"
+    "tailwindcss": "^3.1.4",
+    "wait-on": "^9.5.1"
   }
 }

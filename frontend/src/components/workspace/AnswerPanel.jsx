@@ -60,12 +60,41 @@ export default function AnswerPanel({ className = '' }) {
     : 'Listening for questions';
 
   const handleCopy = async () => {
-    if (!latestAnswer?.text) return;
+    const text = latestAnswer?.text;
+    if (!text) return;
+    let ok = false;
     try {
-      await navigator.clipboard?.writeText(latestAnswer.text);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        ok = true;
+      }
+    } catch {
+      ok = false;
+    }
+    if (!ok) {
+      // Clipboard API is blocked in some desktop contexts; fall back to a
+      // hidden textarea so Copy always works.
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.top = '-1000px';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {
+        ok = false;
+      }
+    }
+    if (ok) {
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
-    } catch {}
+    } else {
+      setRegenError('Could not copy the answer');
+    }
   };
 
   const handleSaveToNotes = async () => {

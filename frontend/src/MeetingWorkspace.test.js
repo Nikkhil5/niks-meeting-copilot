@@ -25,7 +25,7 @@ jest.mock('./services/niksApi', () => ({
   },
 }));
 
-test('Launch NIKS opens the 3-column Meeting Workspace immediately', async () => {
+test('Launch NIKS opens Dashboard and Start live session opens 3-column Meeting Workspace', async () => {
   render(
     <MeetingSessionProvider>
       <NiksProvider>
@@ -38,6 +38,9 @@ test('Launch NIKS opens the 3-column Meeting Workspace immediately', async () =>
 
   const launchBtn = await screen.findByRole('button', { name: /launch niks/i });
   fireEvent.click(launchBtn);
+
+  const startSessionBtn = await screen.findByRole('button', { name: /start live session/i });
+  fireEvent.click(startSessionBtn);
 
   const workspace = await screen.findByTestId('niks-meeting-workspace');
   expect(workspace).toBeInTheDocument();

@@ -156,6 +156,8 @@ export default function TranscriptPanel({ className = '' }) {
               ? 'Backend offline. Start the NIKS backend to stream transcripts.'
               : isPaused
               ? 'Session is paused. Resume to continue transcription.'
+              : !isRecording && niksStatus === 'READY'
+              ? 'Session ended. Press Start to listen again.'
               : 'Waiting for speech… Finalized and live segments will appear here.'}
           </div>
         ) : (
@@ -204,7 +206,7 @@ export default function TranscriptPanel({ className = '' }) {
           <button
             type="submit"
             className="niks-btn niks-btn--primary"
-            disabled={!askInput.trim() || isAsking || niksStatus === 'OFFLINE'}
+            disabled={!askInput.trim() || isAsking || niksStatus === 'OFFLINE' || !sessionId}
           >
             <Send size={14} />
             {isAsking ? 'Asking…' : 'Ask'}

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pause, Play, Square, PanelRightClose, PanelRightOpen, Mic } from 'lucide-react';
+import { Pause, Play, Square, PanelRightClose, PanelRightOpen, Mic, ChevronLeft } from 'lucide-react';
 import { useMeetingSession, useMeetingTimer } from '../../context/MeetingSessionContext';
 
 const formatDuration = (ms) => {
@@ -24,6 +24,7 @@ export default function WorkspaceHeader({
   onStop,
   isAnswerOpen,
   onToggleAnswer,
+  onBackToHome,
 }) {
   const {
     meetingTitle,
@@ -56,6 +57,19 @@ export default function WorkspaceHeader({
 
   return (
     <header className={`niks-ws-header ${isPaused ? 'paused' : ''}`}>
+      {onBackToHome && (
+        <button
+          type="button"
+          className="niks-btn"
+          onClick={onBackToHome}
+          aria-label="Back to home"
+          title="Back to home"
+          style={{ padding: '6px 10px' }}
+        >
+          <ChevronLeft size={16} />
+        </button>
+      )}
+
       <span className="niks-brand">
         <i className="niks-logo niks-logo--sm" aria-hidden="true" />
         NIKS
@@ -83,7 +97,7 @@ export default function WorkspaceHeader({
             type="button"
             className="niks-btn niks-btn--primary"
             onClick={onToggleRecord}
-            disabled={['TRANSCRIBING', 'GENERATING_SUMMARY', 'ERROR'].includes(niksStatus)}
+            disabled={['TRANSCRIBING', 'GENERATING_SUMMARY'].includes(niksStatus)}
           >
             <Mic size={14} />
             Start

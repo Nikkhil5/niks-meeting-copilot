@@ -1,0 +1,56 @@
+{
+  "name": "niks-meeting-copilot-desktop",
+  "version": "0.1.0",
+  "description": "NIKS Meeting Copilot Electron Desktop Pet & Main Window",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build:win": "electron-builder --win --x64"
+  },
+  "dependencies": {
+    "electron-store": "^8.2.0"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^24.13.3"
+  },
+  "build": {
+    "appId": "com.niks.meetingcopilot",
+    "productName": "NIKS Meeting Copilot",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "bot.html",
+      "niks-robot-transparent.png",
+      "package.json",
+      {
+        "from": "../frontend/build",
+        "to": "frontend-build",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "mac": {
+      "target": [
+        "dir"
+      ]
+    }
+  },
+  "allowScripts": {
+    "electron@31.7.7": true
+  }
+}

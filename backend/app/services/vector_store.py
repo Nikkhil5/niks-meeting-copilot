@@ -1,5 +1,5 @@
 import chromadb
-from chromadb.utils.embedding_functions import SentenceTransformerEmbeddingFunction
+from app.services.embedding_service import embedding_service
 from typing import List, Dict, Any, Optional
 import uuid
 import time
@@ -7,6 +7,14 @@ import logging
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
+
+
+class _FastEmbedChromaFunction:
+    """ChromaDB-compatible callable backed by lightweight ONNX FastEmbed."""
+
+    def __call__(self, input: List[str]) -> List[List[float]]:
+        return embedding_service.generate_embeddings(input)
+
 
 class VectorStore:
     def __init__(self, persist_directory: str = "./chroma_db"):
@@ -23,8 +31,8 @@ class VectorStore:
         # Initialize ChromaDB persistent client
         self.client = chromadb.PersistentClient(path=self.persist_directory)
 
-        # Use a faster sentence transformer model for embeddings
-        self.embedding_function = SentenceTransformerEmbeddingFunction(model_name="paraphrase-MiniLM-L3-v2")
+        # Use lightweight ONNX FastEmbed model (384-dim) for embeddings
+        self.embedding_function = _FastEmbedChromaFunction()
 
         # Get or create the collection for document chunks
         self.collection_name = "meeting_copilot_documents"
