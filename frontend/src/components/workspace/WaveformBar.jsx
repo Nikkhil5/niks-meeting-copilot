@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import WorkspaceBot from './WorkspaceBot';
 
 export default function WaveformBar({ audioLevel = 0, isRecording = false, isPaused = false }) {
   const canvasRef = useRef(null);
@@ -80,6 +81,7 @@ export default function WaveformBar({ audioLevel = 0, isRecording = false, isPau
         className="flex-1 h-[44px] block min-w-0"
         aria-label={`Microphone waveform ${mode}`}
       />
+      <WorkspaceBot />
     </footer>
   );
 }

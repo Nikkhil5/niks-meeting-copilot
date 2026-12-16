@@ -103,6 +103,7 @@ function App() {
         </main>
       )}
 
+      {/* One floating NIKS bot lives at the bottom-right on every screen. */}
       <NiksCompanion />
     </div>
   );

@@ -462,9 +462,9 @@ export default function MeetingWorkspace({ initialNav = 'live', autoStart = true
                 </p>
               ) : (
                 <ul className="space-y-2">
-                  {documents.map((doc) => (
+                  {documents.map((doc, idx) => (
                     <li
-                      key={doc.filename}
+                      key={doc.document_id || `${doc.filename}-${idx}`}
                       className="flex items-center justify-between px-3 py-2 rounded-lg bg-[#171510] border border-[rgba(138,143,163,0.2)]"
                     >
                       <span className="text-[#f2efe8]">{doc.filename}</span>

@@ -34,7 +34,20 @@ export default function WorkspaceSidebar({
     setIsUploading(true);
     setUploadError('');
     try {
-      await niksApi.processDocument(file);
+      const started = await niksApi.processDocument(file);
+      const taskId = started?.task_id;
+      if (taskId) {
+        // Processing runs in the background; wait for it so the list shows the
+        // document with its real chunk count as soon as indexing finishes.
+        for (let attempt = 0; attempt < 120; attempt += 1) {
+          await new Promise((resolve) => setTimeout(resolve, 700));
+          const task = await niksApi.getDocumentProgress(taskId);
+          if (task?.status === 'completed') break;
+          if (task?.status === 'error' || task?.status === 'failed') {
+            throw new Error(task.error || task.message || 'Processing failed');
+          }
+        }
+      }
       if (onDocumentsRefresh) await onDocumentsRefresh();
     } catch (err) {
       setUploadError(err.message || 'Upload failed');
@@ -72,7 +85,7 @@ export default function WorkspaceSidebar({
             disabled={isUploading}
           >
             <Plus size={12} />
-            {isUploading ? 'Adding…' : 'Add'}
+            {isUploading ? 'Indexing…' : 'Add'}
           </button>
           <input
             ref={fileInputRef}
@@ -90,8 +103,8 @@ export default function WorkspaceSidebar({
             No documents uploaded yet.
           </p>
         ) : (
-          documents.map((doc) => (
-            <div key={doc.filename} className="niks-doc-chip">
+          documents.map((doc, idx) => (
+            <div key={doc.document_id || `${doc.filename}-${idx}`} className="niks-doc-chip">
               <span className="niks-doc-badge">PDF</span>
               <span className="truncate flex-1">
                 {doc.filename}

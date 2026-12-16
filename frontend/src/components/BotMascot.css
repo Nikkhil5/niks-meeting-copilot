@@ -1,0 +1,251 @@
+/* Shared animated mascot (BotMascot.jsx) */
+
+.nm {
+  display: block;
+  overflow: visible;
+  transform-origin: 50% 100%;
+  transition: filter 0.3s ease;
+}
+
+.nm-body {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
+
+.nm-head {
+  transform-box: fill-box;
+  transform-origin: 50% 60%;
+}
+
+.nm-eyes {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.nm-arm {
+  transform-box: fill-box;
+  transform-origin: 50% 10%;
+}
+
+.nm-antenna {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.nm-ring {
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.nm-sparkles {
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: 40px 18px;
+}
+
+.nm-talk {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  animation: nm-talk-bounce 0.42s ease-in-out infinite alternate;
+}
+
+.nm-talk--2 { animation-delay: 0.1s; animation-duration: 0.34s; }
+.nm-talk--3 { animation-delay: 0.2s; animation-duration: 0.48s; }
+.nm-talk--4 { animation-delay: 0.06s; animation-duration: 0.38s; }
+
+.nm-dot {
+  opacity: 0.35;
+  animation: nm-dot 1.1s ease-in-out infinite;
+}
+
+.nm-dot--2 { animation-delay: 0.18s; }
+.nm-dot--3 { animation-delay: 0.36s; }
+
+/* ---------- idle ---------- */
+.nm--idle .nm-body {
+  animation: nm-float 3.4s ease-in-out infinite;
+}
+
+.nm--idle .nm-eyes {
+  animation: nm-blink 4.2s ease-in-out infinite;
+}
+
+/* ---------- listening ---------- */
+.nm--listening .nm-body {
+  animation: nm-float-soft 1.8s ease-in-out infinite;
+}
+
+.nm--listening .nm-eyes {
+  animation: nm-listen 0.7s ease-in-out infinite;
+}
+
+.nm--listening .nm-ring {
+  animation: nm-ring 1.6s ease-out infinite;
+}
+
+.nm--listening .nm-antenna {
+  animation: nm-blink 1s ease-in-out infinite;
+}
+
+/* ---------- thinking ---------- */
+.nm--thinking .nm-body {
+  animation: nm-tilt 2.2s ease-in-out infinite;
+}
+
+.nm--thinking .nm-eyes {
+  animation: nm-look 1.6s ease-in-out infinite;
+}
+
+.nm--thinking .nm-antenna {
+  animation: nm-blink 0.9s ease-in-out infinite;
+}
+
+/* ---------- speaking ---------- */
+.nm--speaking .nm-body {
+  animation: nm-talk-bob 0.6s ease-in-out infinite;
+}
+
+.nm--speaking .nm-arm--l {
+  animation: nm-gesture-l 0.8s ease-in-out infinite;
+}
+
+.nm--speaking .nm-arm--r {
+  animation: nm-gesture-r 0.8s ease-in-out infinite 0.15s;
+}
+
+/* ---------- happy ---------- */
+.nm--happy .nm-body {
+  animation: nm-jump 0.9s ease-in-out infinite;
+}
+
+.nm--happy .nm-arm--l {
+  animation: nm-cheer-l 0.9s ease-in-out infinite;
+}
+
+.nm--happy .nm-arm--r {
+  animation: nm-cheer-r 0.9s ease-in-out infinite;
+}
+
+.nm--happy .nm-sparkles {
+  animation: nm-sparkle 1.2s ease-in-out infinite;
+}
+
+/* ---------- error ---------- */
+.nm--error .nm-body {
+  animation: nm-shake 0.5s ease-in-out infinite;
+}
+
+.nm--error {
+  filter: drop-shadow(0 10px 18px rgba(229, 72, 77, 0.45));
+}
+
+@keyframes nm-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-3px); }
+}
+
+@keyframes nm-float-soft {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-2px) scale(1.02); }
+}
+
+@keyframes nm-blink {
+  0%, 44%, 48%, 92%, 96%, 100% { transform: scaleY(1); opacity: 1; }
+  46%, 94% { transform: scaleY(0.12); }
+}
+
+@keyframes nm-listen {
+  0%, 100% { transform: scaleY(calc(0.55 + var(--nm-level) * 0.7)); }
+  50% { transform: scaleY(calc(0.3 + var(--nm-level) * 0.35)); }
+}
+
+@keyframes nm-ring {
+  0% { opacity: 0.65; transform: scale(0.7); }
+  100% { opacity: 0; transform: scale(1.12); }
+}
+
+@keyframes nm-tilt {
+  0%, 100% { transform: rotate(-2.5deg) translateY(0); }
+  50% { transform: rotate(2.5deg) translateY(-2px); }
+}
+
+@keyframes nm-look {
+  0%, 100% { transform: translate(-1.6px, 0); }
+  50% { transform: translate(1.6px, -0.6px); }
+}
+
+@keyframes nm-talk-bob {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-2.5px) scale(1.025); }
+}
+
+@keyframes nm-talk-bounce {
+  from { transform: scaleY(0.35); }
+  to { transform: scaleY(1.25); }
+}
+
+@keyframes nm-dot {
+  0%, 100% { opacity: 0.25; transform: translateY(0); }
+  50% { opacity: 1; transform: translateY(-1.4px); }
+}
+
+@keyframes nm-gesture-l {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(-14deg); }
+}
+
+@keyframes nm-gesture-r {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(14deg); }
+}
+
+@keyframes nm-jump {
+  0%, 100% { transform: translateY(0); }
+  35% { transform: translateY(-5px); }
+  60% { transform: translateY(0); }
+}
+
+@keyframes nm-cheer-l {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(-32deg); }
+}
+
+@keyframes nm-cheer-r {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(32deg); }
+}
+
+@keyframes nm-sparkle {
+  0%, 100% { opacity: 0; transform: scale(0.6) rotate(-8deg); }
+  50% { opacity: 1; transform: scale(1) rotate(8deg); }
+}
+
+@keyframes nm-shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-2px) rotate(-1.5deg); }
+  75% { transform: translateX(2px) rotate(1.5deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nm *,
+  .nm *::before,
+  .nm *::after {
+    animation: none !important;
+  }
+}
+
+/* Consistent 86x90 mascot size & click-to-raise-hand animation */
+.niks-wsbot__mascot {
+  width: 86px !important;
+  height: 90px !important;
+}
+.nm--waving .nm-arm--r {
+  transform-box: fill-box;
+  transform-origin: 50% 12%;
+  animation: nm-raise-hand 0.55s ease-in-out infinite alternate;
+}
+@keyframes nm-raise-hand {
+  0% { transform: rotate(-125deg); }
+  100% { transform: rotate(-145deg); }
+}

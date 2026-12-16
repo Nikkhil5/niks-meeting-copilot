@@ -178,8 +178,11 @@ class RAGService:
             )
             _progress("Preparing metadata", 80, "Metadata prepared")
 
-            # Step 4: Add chunks to vector store
+            # Step 4: Add chunks to vector store. A file with the same name is
+            # treated as a new version, so its previous chunks are removed first.
             _progress("Adding chunks to vector store", 85, "Adding chunks to vector store...")
+            file_name = os.path.basename(file_path)
+            self.vector_store.delete_document_chunks(file_name=file_name)
             vector_start = time.time()
             chunk_ids = self.vector_store.add_document_chunks(chunks, metadata)
             vector_time = time.time() - vector_start

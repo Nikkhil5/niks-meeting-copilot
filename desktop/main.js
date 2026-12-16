@@ -19,8 +19,8 @@ app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 
 const PET_WIDTH = 100;
 const PET_HEIGHT = 110;
-const EXPANDED_WIDTH = 340;
-const EXPANDED_HEIGHT = 400;
+const EXPANDED_WIDTH = 352;
+const EXPANDED_HEIGHT = 440;
 const MAIN_WIDTH = 1100;
 const MAIN_HEIGHT = 750;
 
@@ -70,8 +70,9 @@ function getDisplayForPoint(x, y) {
   }
 }
 
-// The dashboard is active while its window is open, not minimized and focused.
-// Only then does it show its own robot.
+// The dashboard shows its own robot only while it is on screen and in front.
+// When the user switches to another app, the dashboard bot hides and the
+// desktop pet floats above everything. So there is always exactly one bot.
 function isDashboardActive() {
   return Boolean(
     mainWindow &&
@@ -166,6 +167,7 @@ function createFloatingBotWindow() {
     height: PET_HEIGHT,
     x: initial.x,
     y: initial.y,
+    show: true,
     frame: false,
     transparent: true,
     backgroundColor: '#00000000',
@@ -235,22 +237,57 @@ function createFloatingBotWindow() {
 
 // The dashboard shows its own robot only while it is active, so the desktop
 // bot hides then. In every other state the desktop bot floats above all apps.
-function syncBotWithDashboard() {
-  const active = isDashboardActive();
+// The main process is the single source of truth: it hides the desktop pet
+// before the dashboard shows its bot, and removes the dashboard bot before the
+// desktop pet appears. The two bots can never be visible at the same time.
+let lastDashboardActive = null;
+let botSyncTimer = null;
+
+function sendDashboardState(active) {
   if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isLoading()) {
     mainWindow.webContents.send('dashboard:active', active);
   }
+}
 
+function syncBotWithDashboard() {
+  const active = isDashboardActive();
+  lastDashboardActive = active;
+  if (botSyncTimer) {
+    clearTimeout(botSyncTimer);
+    botSyncTimer = null;
+  }
+
+  const petVisible = Boolean(petWindow && !petWindow.isDestroyed() && petWindow.isVisible());
   petSuppressed = active;
-  if (!petSuppressed) {
-    if (!allowPetHide) ensurePetVisible();
+
+  if (petSuppressed) {
+    // Hide the desktop pet first. Only after the pet window is gone from the
+    // screen does the dashboard get the signal to draw its own bot, so the two
+    // bots are never visible in the same frame.
+    if (petVisible) {
+      petWindow.hide();
+      updateTrayMenu();
+    }
+    const notify = () => {
+      botSyncTimer = null;
+      if (petSuppressed) sendDashboardState(true);
+    };
+    // Give the window server one frame to remove the pet before the dashboard
+    // bot is drawn.
+    botSyncTimer = setTimeout(notify, 16);
     return;
   }
 
-  if (petWindow && !petWindow.isDestroyed() && petWindow.isVisible()) {
-    petWindow.hide();
-    updateTrayMenu();
-  }
+  // Tell the dashboard to remove its bot first, then let the pet appear.
+  sendDashboardState(false);
+  if (allowPetHide) return;
+  const showPet = () => {
+    botSyncTimer = null;
+    if (!petSuppressed && !allowPetHide && !isQuitting) ensurePetVisible();
+  };
+  // The dashboard hides its bot right away; 40ms covers the IPC round trip so
+  // the pet never appears next to the dashboard bot.
+  botSyncTimer = setTimeout(showPet, 40);
 }
 
 function createOrFocusMainWindow() {
@@ -267,6 +304,7 @@ function createOrFocusMainWindow() {
     minWidth: 820,
     minHeight: 600,
     title: 'NIKS Meeting Copilot',
+    show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -274,11 +312,22 @@ function createOrFocusMainWindow() {
     },
   });
 
+  // Show the dashboard only once it is ready, so the desktop pet does not
+  // flash next to the dashboard bot during startup.
+  mainWindow.once('ready-to-show', () => {
+    mainWindow.show();
+    mainWindow.focus();
+    syncBotWithDashboard();
+  });
+
   mainWindow.loadURL(getFrontendUrl());
 
-  ['focus', 'blur', 'show', 'hide', 'minimize', 'restore'].forEach((eventName) => {
+  ['focus', 'blur', 'show', 'hide', 'minimize', 'restore', 'enter-full-screen', 'leave-full-screen'].forEach((eventName) => {
     mainWindow.on(eventName, () => syncBotWithDashboard());
   });
+  // Keep the desktop pet hidden while the dashboard window exists, even when a
+  // page reload or a missed focus event leaves the state stale.
+  syncBotWithDashboard();
 
   mainWindow.webContents.on('did-finish-load', () => syncBotWithDashboard());
 
@@ -426,6 +475,13 @@ app.whenReady().then(() => {
     createOrFocusMainWindow();
     syncBotWithDashboard();
   });
+
+  // Focus/blur events can be missed when macOS activates the app through the
+  // Dock or a Space switch. A light poll keeps the pet and the dashboard in
+  // sync even when no event fires.
+  setInterval(() => {
+    if (isDashboardActive() !== lastDashboardActive) syncBotWithDashboard();
+  }, 150);
 });
 
 app.on('before-quit', () => {

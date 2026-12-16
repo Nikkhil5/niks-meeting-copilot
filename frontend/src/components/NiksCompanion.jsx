@@ -5,6 +5,7 @@ import { useMeetingSession, useMeetingTimer } from '../context/MeetingSessionCon
 import { useCrossTab } from '../context/CrossTabContext';
 import { niksApi } from '../services/niksApi';
 import { useAudioRecording } from '../hooks/useAudioRecording';
+import BotMascot from './BotMascot';
 import './NiksCompanion.css';
 
 /* ---------- Inline SVG icons (no external icon dependency) ---------------- */
@@ -108,8 +109,8 @@ export default function NiksCompanion({ isElectronPet = false }) {
   const [isMinimized, setIsMinimized] = useState(false);
 
   // Inside the Electron dashboard the robot lives in the dashboard window.
-  // It is drawn only while that window is active; when the window is hidden,
-  // minimized or another app is in front, the independent desktop bot shows.
+  // It is drawn while that window is visible; when the window is hidden or
+  // minimized, the independent desktop bot floats over the rest of the system.
   const isElectronDashboard =
     !isElectronPet && typeof window !== 'undefined' && Boolean(window.niksDesktop?.isElectron);
   const [isDashboardActive, setIsDashboardActive] = useState(!isElectronDashboard);
@@ -698,84 +699,14 @@ export default function NiksCompanion({ isElectronPet = false }) {
             status === 'ERROR'
               ? 'error'
               : hasStreaming || contextStatus === 'preparing' || status === 'TRANSCRIBING' || status === 'GENERATING_SUMMARY'
-              ? 'thinking'
+              ? hasStreaming ? 'speaking' : 'thinking'
               : hasCompleted || status === 'READY'
               ? 'happy'
               : isRecording
               ? 'listening'
               : 'idle';
 
-          return (
-            <svg
-              className="niks-mascot"
-              viewBox="0 0 80 84"
-              role="img"
-              aria-label="NIKS orb"
-            >
-              <defs>
-                <linearGradient id="niks-bot-blue" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#6A9BFF" />
-                  <stop offset="100%" stopColor="#3B6DF0" />
-                </linearGradient>
-              </defs>
-              {/* Left & right arms */}
-              <rect className="niks-mascot-arm-l" x="12" y="48" width="11" height="19" rx="5.5" fill="url(#niks-bot-blue)" stroke="#0A102A" strokeWidth="2.5" />
-              <rect x="57" y="48" width="11" height="19" rx="5.5" fill="url(#niks-bot-blue)" stroke="#0A102A" strokeWidth="2.5" />
-              {/* Legs */}
-              <rect x="25" y="64" width="12" height="14" rx="5" fill="url(#niks-bot-blue)" stroke="#0A102A" strokeWidth="2.5" />
-              <rect x="43" y="64" width="12" height="14" rx="5" fill="url(#niks-bot-blue)" stroke="#0A102A" strokeWidth="2.5" />
-              {/* Torso */}
-              <rect x="20" y="46" width="40" height="23" rx="10" fill="url(#niks-bot-blue)" stroke="#0A102A" strokeWidth="2.5" />
-              {/* Chest prompt >- */}
-              <path d="M31 55l5 3.5-5 3.5" fill="none" stroke="#EAF6FF" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
-              <line x1="40" y1="62" x2="48" y2="62" stroke="#EAF6FF" strokeWidth="2.4" strokeLinecap="round" />
-
-              {/* Fluffy cloud head */}
-              <path
-                d="M21 48c-7 0-12-5-12-11.5 0-5 3.2-9.2 7.8-10.7C17 19.5 22.3 15 28.8 15c2.2 0 4.3.6 6.1 1.6C37 12.6 41.2 10 46 10c7.2 0 13 5.7 13.2 12.8 5.2 1.3 9 5.9 9 11.4C68.2 42 62.5 48 55 48z"
-                fill="url(#niks-bot-blue)"
-                stroke="#0A102A"
-                strokeWidth="2.5"
-                strokeLinejoin="round"
-              />
-              {/* Dark visor screen */}
-              <rect x="20" y="24" width="40" height="20" rx="6" fill="#0F1742" />
-
-              {/* Expressive animated eyes */}
-              <g className={`niks-mascot-eyes ${mood === 'thinking' ? 'is-thinking' : ''}`}>
-                {mood === 'happy' && (
-                  <>
-                    <path d="M27 35c1.5-3 4.5-3 6 0" fill="none" stroke="#67F3FF" strokeWidth="3" strokeLinecap="round" />
-                    <path d="M47 35c1.5-3 4.5-3 6 0" fill="none" stroke="#67F3FF" strokeWidth="3" strokeLinecap="round" />
-                  </>
-                )}
-                {mood === 'error' && (
-                  <>
-                    <path d="M28 31l5 5M33 31l-5 5" fill="none" stroke="#FF7A7E" strokeWidth="2.6" strokeLinecap="round" />
-                    <path d="M47 31l5 5M52 31l-5 5" fill="none" stroke="#FF7A7E" strokeWidth="2.6" strokeLinecap="round" />
-                  </>
-                )}
-                {mood === 'listening' && (
-                  <>
-                    <rect x="27" y="29.5" width="6.5" height="9" rx="3.2" fill="#67F3FF" />
-                    <rect x="46.5" y="29.5" width="6.5" height="9" rx="3.2" fill="#67F3FF" />
-                  </>
-                )}
-                {mood === 'thinking' && (
-                  <>
-                    <rect x="27" y="32" width="7" height="4" rx="2" fill="#67F3FF" />
-                    <rect x="46" y="30.5" width="7" height="7" rx="3.5" fill="#67F3FF" />
-                  </>
-                )}
-                {mood === 'idle' && (
-                  <>
-                    <path d="M27 33c1.5 3.2 4.8 3.2 6.5 0" fill="none" stroke="#67F3FF" strokeWidth="3" strokeLinecap="round" />
-                    <path d="M46.5 33c1.5 3.2 4.8 3.2 6.5 0" fill="none" stroke="#67F3FF" strokeWidth="3" strokeLinecap="round" />
-                  </>
-                )}
-              </g>
-            </svg>
-          );
+          return <BotMascot className="niks-mascot" mood={mood} audioLevel={audioLevel} />;
         })()}
       </button>
 

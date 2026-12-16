@@ -106,6 +106,7 @@ Create a `.env` file in the project root. Copy `.env.example` and fill in the va
 | `LLM_PROVIDER`, `GEMINI_API_KEY`, `GEMINI_MODEL` | Answers and summaries |
 | `DATABASE_URL` | SQLite path, default `sqlite:///./niks.db` |
 | `CHROMA_PERSIST_DIRECTORY`, `EMBEDDING_MODEL` | Vector store and local embeddings |
+| `BROWSERLESS_TOKEN` | Optional: Browserless managed browsers for the Playwright example in `browserless/` |
 
 Optional: `OPENROUTER_API_KEY` or `GROQ_API_KEY` as a fallback LLM provider. `LLM_PROVIDER` accepts `gemini`, `openrouter` or `groq`.
 
@@ -149,8 +150,8 @@ Health returns the state of the LLM gateway, LiveKit, Sarvam and the vector stor
 
 The desktop app has one dashboard window and one floating bot:
 
-- Dashboard visible and focused: the robot is drawn **inside** the dashboard. There is no second robot.
-- Dashboard minimized, hidden, closed, or another app in front: the robot floats above all windows and stays inside the visible screen area.
+- Dashboard focused (you are on the NIKS page): the robot is drawn **inside** the page only, pinned to the waveform bar (it does not float over the meeting content).
+- Another app is in front, or the dashboard is minimized, hidden or closed: the robot floats above all apps and stays inside the visible screen area. Drag it to move it; the position is saved.
 - macOS: the bot is a `panel` window at the `floating` level, visible on all Spaces including full screen.
 - `Alt+N` and the tray menu show or hide the bot. That is the only way to hide it.
 

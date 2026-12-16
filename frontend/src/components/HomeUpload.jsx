@@ -29,6 +29,7 @@ export default function HomeUpload({ onLaunch }) {
   const [error, setError] = useState(null);
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   const [documents, setDocuments] = useState([]);
+  const [backendOnline, setBackendOnline] = useState(null);
   const [isDark, setIsDark] = useState(() => {
     const saved = window.localStorage?.getItem('niks-theme');
     if (saved === 'dark' || saved === 'light') return saved === 'dark';
@@ -63,8 +64,18 @@ export default function HomeUpload({ onLaunch }) {
   }, []);
 
   useEffect(() => {
+    let alive = true;
+    Promise.resolve()
+      .then(() => api.checkHealth())
+      .then((ok) => {
+        if (alive) setBackendOnline(Boolean(ok));
+      })
+      .catch(() => {
+        if (alive) setBackendOnline(false);
+      });
     fetchDocuments();
     return () => {
+      alive = false;
       if (pollRef.current) {
         clearInterval(pollRef.current);
         pollRef.current = null;
@@ -214,11 +225,11 @@ export default function HomeUpload({ onLaunch }) {
         <div className="niks-dash-status">
           <span>
             <i aria-hidden="true" />
-            Mic ready
+            {backendOnline === null ? 'Checking backend…' : backendOnline ? 'Backend online' : 'Backend offline'}
           </span>
           <span>
             <i aria-hidden="true" />
-            Tab audio paired
+            {backendOnline ? 'Live transcription ready' : 'Start backend to go live'}
           </span>
         </div>
       </nav>
@@ -356,7 +367,7 @@ export default function HomeUpload({ onLaunch }) {
             </div>
             <div className="niks-dash-card niks-dash-stat">
               <b>2</b>
-              <span>Active audio pipelines (Mic + Tab)</span>
+              <span>Audio inputs ready (Mic + Tab)</span>
             </div>
             <div className="niks-dash-card niks-dash-stat">
               <b>&lt; 1s</b>

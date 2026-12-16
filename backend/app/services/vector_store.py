@@ -327,6 +327,31 @@ class VectorStore:
                 'distances': [[]]
             }
 
+    def delete_document_chunks(self, document_id: Optional[str] = None, file_name: Optional[str] = None) -> bool:
+        """Remove stored chunks for a document so a re-upload replaces old content."""
+        if not document_id and not file_name:
+            return False
+        try:
+            if document_id:
+                self.collection.delete(where={"document_id": document_id})
+            elif file_name:
+                self.collection.delete(where={"file_name": file_name})
+            return True
+        except Exception as e:
+            logger.warning(
+                f"Could not delete chunks for document: {str(e)}",
+                extra={
+                    'extra_fields': {
+                        'component': 'vector_store',
+                        'event': 'delete_chunks_failed',
+                        'document_id': document_id,
+                        'file_name': file_name,
+                        'error': str(e)
+                    }
+                }
+            )
+            return False
+
     def get_collection_stats(self) -> Dict[str, Any]:
         """
         Get statistics about the collection.
@@ -434,4 +459,6 @@ class VectorStore:
             raise
 
 # Create a singleton instance for use throughout the application
-vector_store = VectorStore()
+from app.core.config import get_settings
+
+vector_store = VectorStore(get_settings().CHROMA_PERSIST_DIRECTORY)

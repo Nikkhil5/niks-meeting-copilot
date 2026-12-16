@@ -58,7 +58,11 @@ def _record_processed_document(file_path: str, result: dict) -> None:
         "chunks_count": result.get("num_chunks", 0),
         "processed_at": datetime.now(timezone.utc).isoformat(),
     }
-    documents = [d for d in _load_documents() if d.get("document_id") != document_id]
+    filename = record["filename"]
+    documents = [
+        d for d in _load_documents()
+        if d.get("document_id") != document_id and d.get("filename") != filename
+    ]
     documents.append(record)
     _save_documents(documents)
 
