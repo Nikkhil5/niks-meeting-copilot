@@ -22,9 +22,9 @@
     },
     "files": [
       "main.js",
-      "preload.js",
-      "bot.html",
-      "niks-robot-transparent.png",
+      "petGeometry.js",
+      "preload-dashboard.js",
+      "preload-pet.js",
       "package.json",
       {
         "from": "../frontend/build",

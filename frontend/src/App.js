@@ -4,6 +4,7 @@ import NiksCompanion from './components/NiksCompanion';
 import LaunchScreen from './components/LaunchScreen';
 import HomeUpload from './components/HomeUpload';
 import MeetingWorkspace from './components/workspace/MeetingWorkspace';
+import BotBridge from './pet/BotBridge';
 import { useNiks } from './context/NiksContext';
 
 function App() {
@@ -103,8 +104,10 @@ function App() {
         </main>
       )}
 
-      {/* One floating NIKS bot lives at the bottom-right on every screen. */}
-      <NiksCompanion />
+      {/* In the browser the floating companion is the bot. In Electron the
+          desktop pet window is the bot, so do not draw a second one. */}
+      {!(typeof window !== 'undefined' && window.niksDesktop?.isElectron) && <NiksCompanion />}
+      <BotBridge />
     </div>
   );
 }

@@ -1,293 +1,175 @@
+'use strict';
+
 const path = require('path');
+const { pathToFileURL } = require('url');
 const {
-  app,
-  BrowserWindow,
-  Tray,
-  Menu,
-  globalShortcut,
-  ipcMain,
-  screen,
-  nativeImage,
+  app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain,
+  screen, nativeImage, powerMonitor, clipboard,
 } = require('electron');
 const Store = require('electron-store');
+const {
+  WINDOW_SIZE,
+  defaultBotPosition,
+  clampBotPosition,
+  computeWindowBounds,
+} = require('./petGeometry');
 
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+}
+
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
+
+const isMac = process.platform === 'darwin';
 const store = new Store({ name: 'niks-desktop-config' });
 
-// macOS: a fully covered window stops repainting. The bot must keep painting
-// while another app is in front, so disable occluded-window backgrounding.
-app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
+const MAIN = { width: 1100, height: 750 };
+const PET_LEVEL = 'floating';
+const MOODS = new Set(['sleepy', 'idle', 'listening', 'hearing', 'noticed', 'thinking', 'speaking', 'happy', 'error']);
+const BUBBLE_KINDS = new Set(['question', 'preparing', 'streaming', 'answer', 'error', 'info']);
+const ACTIONS = new Set(['open-dashboard', 'toggle-record']);
+const SHORTCUT = 'Control+Alt+N';
 
-const PET_WIDTH = 100;
-const PET_HEIGHT = 110;
-const EXPANDED_WIDTH = 352;
-const EXPANDED_HEIGHT = 440;
-const MAIN_WIDTH = 1100;
-const MAIN_HEIGHT = 750;
-
-// The desktop bot is always kept at this always-on-top level. It is never
-// lowered, never hidden on blur, and never owned by the dashboard window.
-const PET_TOP_LEVEL = 'floating';
+const botState = {
+  mood: 'idle',
+  level: 0.15,
+  bubble: null,
+  fullText: '',
+  anchor: { h: 'right', v: 'bottom' },
+};
 
 let petWindow = null;
 let mainWindow = null;
 let tray = null;
-let isQuitting = false;
+let quitting = false;
+let petHiddenByUser = Boolean(store.get('petHidden', false));
+let contentProtection = store.get('contentProtection', true) !== false;
+let botPos = null;
+let drag = null;
 
-// Only a deliberate user action (tray menu / Alt+N) may hide the bot.
-// Every other hide attempt is undone, so app switching can never remove it.
-let allowPetHide = false;
-
-// True while the dashboard window is active and shows its own robot. The
-// desktop bot then stays hidden, so the user never sees two robots at once.
-let petSuppressed = false;
-
-function getFrontendUrl() {
-  const devUrl = process.env.ELECTRON_START_URL;
-  if (devUrl) return devUrl;
-  const prodIndex = app.isPackaged
+function frontendUrl(hash = '') {
+  const dev = process.env.ELECTRON_START_URL;
+  if (dev) return `${dev}${hash}`;
+  const index = app.isPackaged
     ? path.join(process.resourcesPath, 'app.asar', 'frontend-build', 'index.html')
     : path.join(__dirname, '..', 'frontend', 'build', 'index.html');
-  return `file://${prodIndex}`;
+  return `${pathToFileURL(index).href}${hash}`;
 }
 
-function getTrayIconPath() {
-  if (app.isPackaged) {
-    return path.join(process.resourcesPath, 'app.asar', 'frontend-build', 'ironman.png');
-  }
-  return path.join(__dirname, '..', 'frontend', 'public', 'ironman.png');
+function trayIconPath() {
+  return app.isPackaged
+    ? path.join(process.resourcesPath, 'app.asar', 'frontend-build', 'ironman.png')
+    : path.join(__dirname, '..', 'frontend', 'public', 'ironman.png');
 }
 
-function getBotHtmlPath() {
-  // bot.html ships at the app root in both dev and packaged builds.
-  return path.join(__dirname, 'bot.html');
-}
+const fromWindow = (win) => (e) => Boolean(win && !win.isDestroyed() && e.sender === win.webContents);
+const fromPet = (e) => fromWindow(petWindow)(e);
+const fromMain = (e) => fromWindow(mainWindow)(e);
 
-function getDisplayForPoint(x, y) {
+function getWorkAreaForPoint(x, y) {
   try {
-    return screen.getDisplayNearestPoint({ x: Math.round(x), y: Math.round(y) });
+    return screen.getDisplayNearestPoint({ x: Math.round(x), y: Math.round(y) }).workArea;
   } catch {
-    return screen.getPrimaryDisplay();
+    return screen.getPrimaryDisplay().workArea;
   }
 }
 
-// The dashboard shows its own robot only while it is on screen and in front.
-// When the user switches to another app, the dashboard bot hides and the
-// desktop pet floats above everything. So there is always exactly one bot.
-function isDashboardActive() {
-  return Boolean(
-    mainWindow &&
-      !mainWindow.isDestroyed() &&
-      mainWindow.isVisible() &&
-      !mainWindow.isMinimized() &&
-      mainWindow.isFocused()
-  );
+function applyPetPlacement() {
+  if (!petWindow || petWindow.isDestroyed()) return;
+  petWindow.setAlwaysOnTop(true, PET_LEVEL);
+  petWindow.setVisibleOnAllWorkspaces(true, {
+    visibleOnFullScreen: true,
+    skipTransformProcessType: true,
+  });
+  if (isMac) petWindow.setHiddenInMissionControl(true);
+  if (typeof petWindow.setContentProtection === 'function') {
+    petWindow.setContentProtection(contentProtection);
+  }
+
+  const primary = screen.getPrimaryDisplay().workArea;
+  const raw = botPos || store.get('petPosition') || defaultBotPosition(primary);
+  const workArea = getWorkAreaForPoint(raw.x, raw.y);
+  botPos = clampBotPosition(raw.x, raw.y, workArea);
+  const bounds = computeWindowBounds(botPos, workArea);
+  botState.anchor = bounds.anchor;
+  petWindow.setBounds({ x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height });
+  petWindow.webContents.send('bot:anchor', bounds.anchor);
 }
 
-function clampWindowIntoView(win) {
-  if (!win || win.isDestroyed()) return;
-  const [x, y] = win.getPosition();
-  const [w, h] = win.getSize();
-  const next = clampPetPosition(x, y, w, h);
-  if (next.x !== x || next.y !== y) win.setPosition(next.x, next.y);
-}
-
-function getDefaultPetPosition() {
-  const { workArea } = screen.getPrimaryDisplay();
-  return {
-    x: workArea.x + workArea.width - PET_WIDTH - 20,
-    y: workArea.y + workArea.height - PET_HEIGHT - 20,
-  };
-}
-
-// Keep the bot fully inside a real work area, so it can never end up on a
-// display that is gone, behind the Dock, or off-screen.
-function clampPetPosition(x, y, width = PET_WIDTH, height = PET_HEIGHT) {
-  const safeX = Number.isFinite(x) ? x : getDefaultPetPosition().x;
-  const safeY = Number.isFinite(y) ? y : getDefaultPetPosition().y;
-  const { workArea } = getDisplayForPoint(safeX, safeY);
-  return {
-    x: Math.max(workArea.x, Math.min(workArea.x + workArea.width - width, Math.round(safeX))),
-    y: Math.max(workArea.y, Math.min(workArea.y + workArea.height - height, Math.round(safeY))),
-  };
-}
-
-// Re-assert every property that keeps the bot above other applications and on
-// every Space / full-screen Space. Safe to call at any time.
-function applyPetWindowLevels(win = petWindow) {
-  if (!win || win.isDestroyed()) return;
-  win.setAlwaysOnTop(true, PET_TOP_LEVEL);
-  win.setFullScreenable(false);
-  if (process.platform === 'darwin') {
-    // Visible over Brave, Safari, Finder, VS Code, Terminal and over
-    // full-screen spaces. Panels do not need the process-type transform, so
-    // skipTransformProcessType keeps the app a normal foreground app.
-    win.setVisibleOnAllWorkspaces(true, {
-      visibleOnFullScreen: true,
-      skipTransformProcessType: true,
-    });
+function setPetIgnoreMouse(ignore) {
+  if (!petWindow || petWindow.isDestroyed()) return;
+  if (ignore) {
+    petWindow.setIgnoreMouseEvents(true, { forward: true });
   } else {
-    win.setVisibleOnAllWorkspaces(true);
+    petWindow.setIgnoreMouseEvents(false);
   }
 }
 
-// Bring the bot back to the visible desktop without taking focus from the app
-// the user is working in.
-function ensurePetVisible({ raise = true } = {}) {
-  if (isQuitting || allowPetHide || petSuppressed) return;
-  if (!petWindow || petWindow.isDestroyed()) {
-    createFloatingBotWindow();
-    return;
-  }
-  if (petWindow.isMinimized()) petWindow.restore();
-  clampWindowIntoView(petWindow);
-  applyPetWindowLevels(petWindow);
-
-  if (!petWindow.isVisible()) {
-    petWindow.showInactive();
-  }
-  if (raise) {
-    try {
-      petWindow.moveTop();
-    } catch {
-      // moveTop is optional; alwaysOnTop already keeps it above normal windows.
-    }
-  }
-}
-
-function createFloatingBotWindow() {
-  if (petWindow && !petWindow.isDestroyed()) return petWindow;
-
+function createPetWindow() {
+  const primary = screen.getPrimaryDisplay().workArea;
   const saved = store.get('petPosition');
-  const initial = saved && typeof saved.x === 'number' && typeof saved.y === 'number'
-    ? clampPetPosition(saved.x, saved.y)
-    : getDefaultPetPosition();
+  const workArea = saved ? getWorkAreaForPoint(saved.x, saved.y) : primary;
+  botPos = saved ? clampBotPosition(saved.x, saved.y, workArea) : defaultBotPosition(primary);
+  const bounds = computeWindowBounds(botPos, workArea);
+  botState.anchor = bounds.anchor;
 
-  const options = {
-    width: PET_WIDTH,
-    height: PET_HEIGHT,
-    x: initial.x,
-    y: initial.y,
-    show: true,
+  petWindow = new BrowserWindow({
+    width: WINDOW_SIZE.width,
+    height: WINDOW_SIZE.height,
+    x: bounds.x,
+    y: bounds.y,
+    show: false,
     frame: false,
     transparent: true,
     backgroundColor: '#00000000',
-    alwaysOnTop: true,
-    skipTaskbar: true,
+    hasShadow: false,
     resizable: false,
-    movable: true,
+    movable: false,
     minimizable: false,
     maximizable: false,
     fullscreenable: false,
-    focusable: true,
-    hasShadow: false,
-    show: false,
+    skipTaskbar: true,
+    focusable: false,
     acceptFirstMouse: true,
-    // Independent top-level window. It has no parent and no owner, so it is
-    // not tied to the dashboard lifecycle.
+    ...(isMac ? { type: 'panel' } : {}),
     webPreferences: {
-      preload: path.join(__dirname, 'preload.js'),
+      preload: path.join(__dirname, 'preload-pet.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
       backgroundThrottling: false,
     },
-  };
+  });
 
-  // A macOS panel is a non-activating top-level window: it floats above the
-  // active application and does not disappear when NIKS is deactivated.
-  if (process.platform === 'darwin') {
-    options.type = 'panel';
-  }
-
-  // Independent top-level window: no parent, so the dashboard can never
-  // hide, minimize or close it.
-  petWindow = new BrowserWindow(options);
-  applyPetWindowLevels(petWindow);
-
-  petWindow.loadFile(getBotHtmlPath());
+  applyPetPlacement();
+  setPetIgnoreMouse(true);
+  petWindow.loadURL(frontendUrl('#/pet'));
 
   petWindow.once('ready-to-show', () => {
-    applyPetWindowLevels(petWindow);
-    if (!allowPetHide && !petSuppressed) ensurePetVisible();
+    if (!petHiddenByUser) petWindow.showInactive();
   });
-
-  // Keep the bot on every Space, also when the user switches desktop.
-  petWindow.on('show', () => applyPetWindowLevels(petWindow));
-
-  // Never hide the bot because focus moved to another application.
-  petWindow.on('blur', () => {
-    if (!allowPetHide) applyPetWindowLevels(petWindow);
+  petWindow.webContents.on('did-finish-load', () => {
+    petWindow.webContents.send('bot:state', { mood: botState.mood });
+    petWindow.webContents.send('bot:level', botState.level);
+    petWindow.webContents.send('bot:anchor', botState.anchor);
+    if (botState.bubble) petWindow.webContents.send('bot:bubble', botState.bubble);
   });
-
-  // Undo any hide that was not requested by the user or by the dashboard.
-  petWindow.on('hide', () => {
-    if (allowPetHide || petSuppressed || isQuitting) return;
-    setImmediate(() => ensurePetVisible());
-  });
-
-  petWindow.on('minimize', () => {
-    if (petWindow && !petWindow.isDestroyed()) petWindow.restore();
-  });
-
-  petWindow.on('closed', () => {
-    petWindow = null;
-  });
-
-  return petWindow;
+  petWindow.on('closed', () => { petWindow = null; });
 }
 
-// The dashboard shows its own robot only while it is active, so the desktop
-// bot hides then. In every other state the desktop bot floats above all apps.
-// The main process is the single source of truth: it hides the desktop pet
-// before the dashboard shows its bot, and removes the dashboard bot before the
-// desktop pet appears. The two bots can never be visible at the same time.
-let lastDashboardActive = null;
-let botSyncTimer = null;
-
-function sendDashboardState(active) {
-  if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isLoading()) {
-    mainWindow.webContents.send('dashboard:active', active);
+function setPetHiddenByUser(hidden) {
+  petHiddenByUser = hidden;
+  store.set('petHidden', hidden);
+  if (!petWindow || petWindow.isDestroyed()) {
+    if (!hidden) createPetWindow();
+  } else if (hidden) {
+    petWindow.hide();
+  } else {
+    applyPetPlacement();
+    petWindow.showInactive();
   }
-}
-
-function syncBotWithDashboard() {
-  const active = isDashboardActive();
-  lastDashboardActive = active;
-  if (botSyncTimer) {
-    clearTimeout(botSyncTimer);
-    botSyncTimer = null;
-  }
-
-  const petVisible = Boolean(petWindow && !petWindow.isDestroyed() && petWindow.isVisible());
-  petSuppressed = active;
-
-  if (petSuppressed) {
-    // Hide the desktop pet first. Only after the pet window is gone from the
-    // screen does the dashboard get the signal to draw its own bot, so the two
-    // bots are never visible in the same frame.
-    if (petVisible) {
-      petWindow.hide();
-      updateTrayMenu();
-    }
-    const notify = () => {
-      botSyncTimer = null;
-      if (petSuppressed) sendDashboardState(true);
-    };
-    // Give the window server one frame to remove the pet before the dashboard
-    // bot is drawn.
-    botSyncTimer = setTimeout(notify, 16);
-    return;
-  }
-
-  // Tell the dashboard to remove its bot first, then let the pet appear.
-  sendDashboardState(false);
-  if (allowPetHide) return;
-  const showPet = () => {
-    botSyncTimer = null;
-    if (!petSuppressed && !allowPetHide && !isQuitting) ensurePetVisible();
-  };
-  // The dashboard hides its bot right away; 40ms covers the IPC round trip so
-  // the pet never appears next to the dashboard bot.
-  botSyncTimer = setTimeout(showPet, 40);
+  updateTrayMenu();
 }
 
 function createOrFocusMainWindow() {
@@ -299,200 +181,182 @@ function createOrFocusMainWindow() {
   }
 
   mainWindow = new BrowserWindow({
-    width: MAIN_WIDTH,
-    height: MAIN_HEIGHT,
+    width: MAIN.width,
+    height: MAIN.height,
     minWidth: 820,
     minHeight: 600,
     title: 'NIKS Meeting Copilot',
     show: false,
     webPreferences: {
-      preload: path.join(__dirname, 'preload.js'),
+      preload: path.join(__dirname, 'preload-dashboard.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
+      backgroundThrottling: false,
     },
   });
 
-  // Show the dashboard only once it is ready, so the desktop pet does not
-  // flash next to the dashboard bot during startup.
-  mainWindow.once('ready-to-show', () => {
-    mainWindow.show();
-    mainWindow.focus();
-    syncBotWithDashboard();
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  mainWindow.webContents.on('will-navigate', (e, url) => {
+    const dev = process.env.ELECTRON_START_URL;
+    const allowed = dev ? url.startsWith(new URL(dev).origin) : url.startsWith('file://');
+    if (!allowed) e.preventDefault();
   });
 
-  mainWindow.loadURL(getFrontendUrl());
-
-  ['focus', 'blur', 'show', 'hide', 'minimize', 'restore', 'enter-full-screen', 'leave-full-screen'].forEach((eventName) => {
-    mainWindow.on(eventName, () => syncBotWithDashboard());
-  });
-  // Keep the desktop pet hidden while the dashboard window exists, even when a
-  // page reload or a missed focus event leaves the state stale.
-  syncBotWithDashboard();
-
-  mainWindow.webContents.on('did-finish-load', () => syncBotWithDashboard());
+  mainWindow.once('ready-to-show', () => { mainWindow.show(); mainWindow.focus(); });
+  mainWindow.loadURL(frontendUrl());
 
   mainWindow.on('close', (e) => {
-    if (!isQuitting) {
-      e.preventDefault();
-      mainWindow.hide();
-    }
-    // The dashboard is gone, so the desktop bot must float again.
-    petSuppressed = false;
-    if (!isQuitting && !allowPetHide) ensurePetVisible();
+    if (!quitting) { e.preventDefault(); mainWindow.hide(); }
   });
-
-  mainWindow.on('closed', () => {
-    mainWindow = null;
-    petSuppressed = false;
-    if (!isQuitting && !allowPetHide) ensurePetVisible();
-  });
-}
-
-function togglePetVisibility() {
-  if (!petWindow || petWindow.isDestroyed()) {
-    allowPetHide = false;
-    createFloatingBotWindow();
-    updateTrayMenu();
-    return;
-  }
-  if (petWindow.isVisible()) {
-    allowPetHide = true;
-    petWindow.hide();
-  } else if (isDashboardActive()) {
-    // The dashboard already shows its robot here; focus it instead of drawing
-    // a second robot on top of it.
-    createOrFocusMainWindow();
-  } else {
-    allowPetHide = false;
-    petSuppressed = false;
-    ensurePetVisible();
-  }
-  updateTrayMenu();
+  mainWindow.on('closed', () => { mainWindow = null; });
 }
 
 function updateTrayMenu() {
   if (!tray) return;
-  const petVisible = petWindow && !petWindow.isDestroyed() && petWindow.isVisible();
-  const contextMenu = Menu.buildFromTemplate([
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Show NIKS', click: createOrFocusMainWindow },
     {
-      label: 'Show NIKS',
-      click: () => createOrFocusMainWindow(),
+      label: petHiddenByUser ? 'Show Pet' : 'Hide Pet',
+      click: () => setPetHiddenByUser(!petHiddenByUser),
     },
     {
-      label: petVisible ? 'Hide Pet' : 'Show Pet',
-      click: () => togglePetVisibility(),
-    },
-    { type: 'separator' },
-    {
-      label: 'Quit',
-      click: () => {
-        isQuitting = true;
-        app.quit();
+      label: 'Hide from screen sharing',
+      type: 'checkbox',
+      checked: contentProtection,
+      click: (item) => {
+        contentProtection = Boolean(item.checked);
+        store.set('contentProtection', contentProtection);
+        if (petWindow && !petWindow.isDestroyed() && typeof petWindow.setContentProtection === 'function') {
+          petWindow.setContentProtection(contentProtection);
+        }
       },
     },
-  ]);
-  tray.setContextMenu(contextMenu);
+    { type: 'separator' },
+    { label: 'Quit', click: () => { quitting = true; app.quit(); } },
+  ]));
 }
 
 function createTray() {
-  let icon = nativeImage.createFromPath(getTrayIconPath());
-  if (!icon.isEmpty()) {
-    icon = icon.resize({ width: 18, height: 18 });
-  }
+  let icon = nativeImage.createFromPath(trayIconPath());
+  if (!icon.isEmpty()) icon = icon.resize({ width: 18, height: 18 });
   tray = new Tray(icon);
   tray.setToolTip('NIKS Meeting Copilot');
-  tray.on('click', () => createOrFocusMainWindow());
+  tray.on('click', createOrFocusMainWindow);
   updateTrayMenu();
 }
 
-// IPC handlers
-ipcMain.on('pet:set-ignore-mouse', (_event, ignore) => {
-  if (!petWindow || petWindow.isDestroyed()) return;
-  if (ignore) {
-    petWindow.setIgnoreMouseEvents(true, { forward: true });
-  } else {
-    petWindow.setIgnoreMouseEvents(false);
+ipcMain.on('bot:state', (e, s) => {
+  if (!fromMain(e)) return;
+  const mood = MOODS.has(s?.mood) ? s.mood : 'idle';
+  if (mood === botState.mood) return;
+  botState.mood = mood;
+  petWindow?.webContents.send('bot:state', { mood });
+});
+
+ipcMain.on('bot:level', (e, level) => {
+  if (!fromMain(e)) return;
+  const v = Math.max(0, Math.min(1, Number(level) || 0));
+  botState.level = v;
+  if (petWindow && petWindow.isVisible()) petWindow.webContents.send('bot:level', v);
+});
+
+ipcMain.on('bot:bubble', (e, raw) => {
+  if (!fromMain(e)) return;
+  if (raw === null || raw === undefined) {
+    botState.bubble = null;
+    botState.fullText = '';
+    petWindow?.webContents.send('bot:bubble', null);
+    return;
   }
+  const kind = BUBBLE_KINDS.has(raw.kind) ? raw.kind : 'info';
+  const sanitized = {
+    id: String(raw.id || 'b').slice(0, 80),
+    kind,
+    title: String(raw.title || '').slice(0, 120),
+    text: String(raw.text || '').slice(0, 600),
+    status: String(raw.status || '').slice(0, 48),
+  };
+  botState.bubble = sanitized;
+  botState.fullText = String(raw.fullText || raw.text || '').slice(0, 4000);
+  petWindow?.webContents.send('bot:bubble', sanitized);
 });
 
-ipcMain.on('pet:set-expanded', (_event, expanded) => {
-  if (!petWindow || petWindow.isDestroyed()) return;
-  const [curX, curY] = petWindow.getPosition();
-  const [curW, curH] = petWindow.getSize();
-  const rightEdge = curX + curW;
-  const bottomEdge = curY + curH;
-  const targetW = expanded ? EXPANDED_WIDTH : PET_WIDTH;
-  const targetH = expanded ? EXPANDED_HEIGHT : PET_HEIGHT;
-  const next = clampPetPosition(rightEdge - targetW, bottomEdge - targetH, targetW, targetH);
-  petWindow.setBounds({ x: next.x, y: next.y, width: targetW, height: targetH });
-  applyPetWindowLevels(petWindow);
+ipcMain.handle('bot:get-state', (e) => (
+  fromPet(e)
+    ? { mood: botState.mood, level: botState.level, bubble: botState.bubble, anchor: botState.anchor }
+    : null
+));
+
+ipcMain.on('pet:interactive', (e, interactive) => {
+  if (!fromPet(e) || drag) return;
+  setPetIgnoreMouse(!interactive);
 });
 
-ipcMain.on('pet:open-main', () => {
-  createOrFocusMainWindow();
+ipcMain.on('pet:copy', (e) => {
+  if (!fromPet(e)) return;
+  const text = botState.fullText || botState.bubble?.text || '';
+  if (text) clipboard.writeText(text);
 });
 
-// The dashboard asks for the current state when it mounts, because the focus
-// event has already fired by then.
-ipcMain.handle('dashboard:state', () => isDashboardActive());
-
-ipcMain.on('pet:move-by', (_event, { dx, dy }) => {
-  if (!petWindow || petWindow.isDestroyed()) return;
-  const [curX, curY] = petWindow.getPosition();
-  const [curW, curH] = petWindow.getSize();
-  const next = clampPetPosition(curX + (dx || 0), curY + (dy || 0), curW, curH);
-  petWindow.setPosition(next.x, next.y);
+ipcMain.on('pet:action', (e, action) => {
+  if (!fromPet(e) || !ACTIONS.has(action)) return;
+  if (action === 'open-dashboard') createOrFocusMainWindow();
+  else mainWindow?.webContents.send('bot:action', action);
 });
 
-ipcMain.on('pet:save-position', () => {
-  if (!petWindow || petWindow.isDestroyed()) return;
-  const [x, y] = petWindow.getPosition();
-  store.set('petPosition', { x, y });
+ipcMain.on('pet:drag-start', (e) => {
+  if (!fromPet(e) || !petWindow) return;
+  if (drag) clearInterval(drag.timer);
+  setPetIgnoreMouse(false);
+  const c = screen.getCursorScreenPoint();
+  const curBot = botPos || defaultBotPosition(screen.getPrimaryDisplay().workArea);
+  const grab = { dx: c.x - curBot.x, dy: c.y - curBot.y };
+  drag = {
+    timer: setInterval(() => {
+      if (!petWindow || petWindow.isDestroyed()) return;
+      const p = screen.getCursorScreenPoint();
+      const rawX = p.x - grab.dx;
+      const rawY = p.y - grab.dy;
+      const workArea = getWorkAreaForPoint(rawX, rawY);
+      botPos = clampBotPosition(rawX, rawY, workArea);
+      const bounds = computeWindowBounds(botPos, workArea);
+      petWindow.setBounds({ x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height });
+      if (bounds.anchor.h !== botState.anchor.h || bounds.anchor.v !== botState.anchor.v) {
+        botState.anchor = bounds.anchor;
+        petWindow.webContents.send('bot:anchor', bounds.anchor);
+      }
+    }, 8),
+  };
 });
+
+ipcMain.on('pet:drag-end', (e) => {
+  if (!fromPet(e)) return;
+  if (drag) { clearInterval(drag.timer); drag = null; }
+  setPetIgnoreMouse(true);
+  if (botPos) store.set('petPosition', botPos);
+});
+
+app.on('second-instance', createOrFocusMainWindow);
 
 app.whenReady().then(() => {
-  createFloatingBotWindow();
+  createPetWindow();
   createOrFocusMainWindow();
   createTray();
 
-  globalShortcut.register('Alt+N', () => {
-    togglePetVisibility();
-  });
+  if (!globalShortcut.register(SHORTCUT, () => setPetHiddenByUser(!petHiddenByUser))) {
+    console.warn(`[niks] could not register ${SHORTCUT}`);
+  }
 
-  // Display changes (unplug, resolution change, Dock move) must not push the
-  // bot off-screen.
-  const reclampPet = () => clampWindowIntoView(petWindow);
-  screen.on('display-metrics-changed', reclampPet);
-  screen.on('display-removed', reclampPet);
-  screen.on('display-added', reclampPet);
+  screen.on('display-metrics-changed', applyPetPlacement);
+  screen.on('display-added', applyPetPlacement);
+  screen.on('display-removed', applyPetPlacement);
+  powerMonitor.on('resume', applyPetPlacement);
+  powerMonitor.on('unlock-screen', applyPetPlacement);
 
-  // Another app coming to the front must not change the bot's window level.
-  app.on('browser-window-focus', () => {
-    if (!allowPetHide) applyPetWindowLevels(petWindow);
-  });
-
-  app.on('activate', () => {
-    createOrFocusMainWindow();
-    syncBotWithDashboard();
-  });
-
-  // Focus/blur events can be missed when macOS activates the app through the
-  // Dock or a Space switch. A light poll keeps the pet and the dashboard in
-  // sync even when no event fires.
-  setInterval(() => {
-    if (isDashboardActive() !== lastDashboardActive) syncBotWithDashboard();
-  }, 150);
+  app.on('activate', createOrFocusMainWindow);
 });
 
-app.on('before-quit', () => {
-  isQuitting = true;
-});
-
-app.on('will-quit', () => {
-  globalShortcut.unregisterAll();
-});
-
-// Subscribing to this event stops Electron's default quit when the last window
-// closes. The tray and the desktop bot keep the app alive until the user picks
-// Quit from the tray menu.
+app.on('before-quit', () => { quitting = true; });
+app.on('will-quit', () => globalShortcut.unregisterAll());
 app.on('window-all-closed', () => {});

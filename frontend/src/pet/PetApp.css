@@ -1,0 +1,190 @@
+html.niks-pet-doc,
+html.niks-pet-doc body,
+html.niks-pet-doc #root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  background: transparent !important;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  font-family: "Instrument Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+.niks-pet {
+  width: 100vw;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: flex-end;
+  gap: 10px;
+  padding: 10px;
+  box-sizing: border-box;
+}
+
+.niks-pet--h-left { align-items: flex-start; }
+.niks-pet--h-right { align-items: flex-end; }
+.niks-pet--v-top { flex-direction: column-reverse; justify-content: flex-start; }
+.niks-pet--v-bottom { flex-direction: column; justify-content: flex-end; }
+
+/* Suggestion cloud */
+.niks-cloud {
+  position: relative;
+  width: min(316px, calc(100vw - 20px));
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.94);
+  color: #14183A;
+  border: 1px solid rgba(20, 24, 58, 0.12);
+  box-shadow: 0 14px 32px -10px rgba(15, 20, 50, 0.35);
+  animation: niks-cloud-pop 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+  cursor: pointer;
+}
+
+@media (prefers-color-scheme: dark) {
+  .niks-cloud {
+    background: rgba(18, 22, 43, 0.94);
+    color: #ECEEFF;
+    border-color: rgba(236, 238, 255, 0.14);
+  }
+}
+
+.niks-cloud::after {
+  content: '';
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  background: inherit;
+  border-right: 1px solid rgba(20, 24, 58, 0.12);
+  border-bottom: 1px solid rgba(20, 24, 58, 0.12);
+  transform: rotate(45deg);
+}
+
+.niks-pet--v-bottom .niks-cloud::after { bottom: -6px; }
+.niks-pet--v-top .niks-cloud::after { top: -6px; transform: rotate(225deg); }
+.niks-pet--h-right .niks-cloud::after { right: 36px; }
+.niks-pet--h-left .niks-cloud::after { left: 36px; }
+
+@keyframes niks-cloud-pop {
+  from { opacity: 0; transform: translateY(6px) scale(0.95); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.niks-cloud__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.niks-cloud__icon {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(101, 84, 232, 0.14);
+  color: #6554E8;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  flex: none;
+}
+
+.niks-cloud--error .niks-cloud__icon {
+  background: rgba(229, 72, 77, 0.16);
+  color: #E5484D;
+}
+
+.niks-cloud__meta { min-width: 0; flex: 1; }
+
+.niks-cloud__title {
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.niks-cloud__status {
+  font-size: 11px;
+  color: #6B7194;
+}
+
+.niks-cloud__body {
+  margin-top: 8px;
+  font-size: 13px;
+  line-height: 1.5;
+  display: -webkit-box;
+  -webkit-line-clamp: 5;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.niks-cloud__body.is-streaming {
+  -webkit-line-clamp: 3;
+  -webkit-mask-image: linear-gradient(transparent, #000 32%);
+  mask-image: linear-gradient(transparent, #000 32%);
+}
+
+.niks-cloud.is-expanded .niks-cloud__body {
+  display: block;
+  max-height: 145px;
+  overflow-y: auto;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+.niks-cloud__actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.niks-cloud__btn {
+  padding: 6px 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(101, 84, 232, 0.25);
+  background: rgba(101, 84, 232, 0.1);
+  color: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.niks-cloud__btn:hover {
+  background: rgba(101, 84, 232, 0.2);
+}
+
+.niks-pet__btn {
+  width: 100px;
+  height: 110px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  cursor: grab;
+  display: grid;
+  place-items: center;
+  flex: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.niks-pet__btn:active { cursor: grabbing; }
+
+.niks-pet__mascot {
+  width: 86px;
+  height: 90px;
+  transition: transform 0.25s cubic-bezier(0.2, 0.9, 0.3, 1.3);
+}
+
+.niks-pet__btn:hover .niks-pet__mascot {
+  transform: translateY(-3px) scale(1.05);
+}
+
+.niks-pet__btn:active .niks-pet__mascot {
+  transform: scale(0.94);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .niks-cloud, .niks-pet__mascot { animation: none !important; transition: none !important; }
+}
